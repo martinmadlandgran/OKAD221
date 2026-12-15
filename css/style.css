@@ -232,6 +232,10 @@ sub, sup { font-size: .72em; line-height: 0; }
 .part > .letter { font: 700 1.5rem/1.2 var(--serif); color: var(--ink); }
 .part > .body { min-width: 0; }
 .part-q { max-width: 76ch; }
+/* Oppgaven en lenke peker rett på (#/eksamen/2023/4c): strek i margen, som i en bok der noen har satt et merke */
+.part.here { border-left: 4px solid var(--ink); padding-left: 10px; }
+section.here > h2 { border-left: 4px solid var(--ink); padding-left: 10px; }
+section[id^="opg-"]:focus, .part[id^="opg-"]:focus { outline: none; }
 .answer { display: flex; gap: 8px 10px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; }
 .answer input { width: 11rem; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .answer .unit { color: var(--ink-2); font-size: .9rem; min-width: 1.5em; }

@@ -737,17 +737,21 @@
         return `<li><a class="rowlink" href="#/eksamen/${e.id}"><span class="rl-title">${e.title}</span><span class="rl-sub">${e.tasks.map((t) => `${t.weight} % ${esc(t.title)}`).join(' · ')}</span><span class="rl-meta"><b>${done}</b> / ${tot} krysset av</span></a></li>`;
       }).join('') + '</ul>';
   };
-  routes.eksamen = (id) => {
+  // #/eksamen/2023 viser settet fra toppen. #/eksamen/2023/4 eller #/eksamen/2023/4c går rett til oppgaven eller deloppgaven.
+  routes.eksamen = (id, sted) => {
     const e = O.exams.find((x) => x.id === id); if (!e) return notFound('eksamenssettet', 'eksamener', 'Se alle eksamenssett');
     setTitle(e.title);
+    const sm = /^(\d{1,2})([a-z]?)$/.exec(sted || ''), st = sm && e.tasks.find((t) => String(t.nr) === sm[1]), sp = st && sm[2] ? st.parts.find((p) => p.label === sm[2]) : null;
+    const here = st && (!sm[2] || sp) ? `opg-${st.nr}${sm[2]}` : '';
     const src = { LF: 'Fra løsningsforslaget', egen: 'Egen utregning – står ikke i løsningsforslaget' };
     view.innerHTML = `<div class="crumbs"><a href="#/eksamener">Tidligere eksamener</a> › ${e.title}</div><h1>${/^eksamen/i.test(e.title) ? e.title : 'Eksamen ' + e.title.toLowerCase()}</h1>` + (e.note ? `<div class="callout warn">${e.note}</div>` : '') +
+      (sted && !here ? `<div class="callout warn" id="exmiss"><p>Lenken peker på oppgave «${esc(sted)}», som ikke finnes i dette settet. Hele settet vises.</p></div>` : '') +
       e.tasks.map((t) => {
         const related = [...new Set((t.gens || []).concat(t.topics.concat(...t.parts.map((p) => p.topics || [])).filter((k) => O.topics[k]).map((k) => O.topics[k].gens[0])))].filter((g) => O.genById[g]);
-        return `<section><h2>Oppgave ${t.nr} <span class="pts">${t.weight} %</span> · ${esc(t.title)}</h2><div class="task-text">${t.text || ''}</div>` +
+        return `<section id="opg-${t.nr}" tabindex="-1"><h2>Oppgave ${t.nr} <span class="pts">${t.weight} %</span> · ${esc(t.title)}</h2><div class="task-text">${t.text || ''}</div>` +
           t.parts.map((p) => { const k = `${e.id}-${t.nr}${p.label}`, chs = [...new Set((p.topics || t.topics).flatMap((x) => (O.topics[x] ? O.topics[x].ch : [])))].sort((a, b) => a - b);
             const kap = chs.length ? `<p class="kapline">Pensum: ${chs.map((c) => `<a href="#/tema/${c}">kap. ${c}</a>`).reduce((acc, x, i, a) => acc + (i ? (i === a.length - 1 ? ' og ' : ', ') : '') + x, '')}</p>` : '';
-            return `<div class="part"><div class="letter" aria-hidden="true">${p.label}</div><div class="body">${kap}<div class="part-q">${p.q}</div>
+            return `<div class="part" id="opg-${t.nr}${p.label}" tabindex="-1"><div class="letter" aria-hidden="true">${p.label}</div><div class="body">${kap}<div class="part-q">${p.q}</div>
             <details><summary>Fasit</summary><div class="inner">${p.answer}</div></details>
             <details><summary>Løsning steg for steg</summary><div class="inner"><p class="tag">${src[p.src] || 'Tall fra løsningsforslaget, forklaringen er lagt til'}</p>${p.method}</div></details>
             <p><label><input type="checkbox" data-k="${k}" ${S.exam[k] ? 'checked' : ''}>Denne fikk jeg til (deloppgave ${t.nr}${p.label})</label></p></div></div>`; }).join('') +
@@ -755,6 +759,8 @@
           (XL && XL.tasks[`${e.id}-${t.nr}`] ? `<br><span class="xl">I Excel: fanen «Kap ${XL.tasks[`${e.id}-${t.nr}`]}» i ${xlLink('oppgaver', 'oppgavefilen', '')} og ${xlLink('fasit', 'fasiten', '')}.${xlTaskMal(`${e.id}-${t.nr}`)}</span>` : '') + '</p></section>';
       }).join('');
     view.onchange = (ev) => { const k = ev.target.dataset && ev.target.dataset.k; if (k) { S.exam[k] = ev.target.checked; save(); } };
+    // Oppgaven lenken gjelder, får en strek i margen og fokus. Rullingen skjer etter at ruteren har stilt siden til toppen.
+    if (here) afterRoute = () => { const el = document.getElementById(here); if (!el) return; el.classList.add('here'); el.scrollIntoView(); el.focus({ preventScroll: true }); };
   };
 
   // ---------- Teori ----------
@@ -955,7 +961,7 @@
         view.innerHTML = crumbs + `<h1>${right} av ${pool.length} riktige</h1>` +
           (wasDue.size ? `<p class="statline" id="kjsum">${wasDue.size} av spørsmålene var repetisjon. ${cleared ? `<b>${cleared}</b> er nå riktig og fjernet fra repetisjonen.` : 'Ingen av dem ble riktig denne gangen.'}</p>` : '') +
           (missed.length ? `<h2>Disse kommer igjen i en senere runde</h2><ul class="keypoints">${missed.map((x) => { const C = x.kind === 't' ? KJ.typer[x.key] : KJ.grep[x.key], q = kjPlain(x.kind === 't' ? x.t.text : x.p.q);
-            return `<li><b>${kjSrc(x)}:</b> «${esc(q.length > 150 ? q.slice(0, 150).replace(/\s+\S*$/, '') + ' …' : q)}»<br>${x.kind === 't' ? 'Oppgavetype' : 'Riktig grep'}: ${esc(x.kind === 't' ? C.navn : C.gjor)}. <a href="#/eksamen/${x.e.id}">Se oppgaven med fasit og løsning</a></li>`; }).join('')}</ul>` : '<p>Alt riktig.</p>') +
+            return `<li><b>${kjSrc(x)}:</b> «${esc(q.length > 150 ? q.slice(0, 150).replace(/\s+\S*$/, '') + ' …' : q)}»<br>${x.kind === 't' ? 'Oppgavetype' : 'Riktig grep'}: ${esc(x.kind === 't' ? C.navn : C.gjor)}. <a href="#/eksamen/${x.e.id}/${x.t.nr}${x.kind === 't' ? '' : x.p.label}">Se oppgaven med fasit og løsning</a></li>`; }).join('')}</ul>` : '<p>Alt riktig.</p>') +
           `<p class="row"><button class="btn primary" type="button" id="again">${mode === 'repeter' && left ? `Repeter igjen (${left})` : 'Ny runde'}</button><a href="#/kjenn">Til oversikten</a></p>`;
         $('#again').onclick = () => { if (mode === 'repeter' && !left) location.hash = '#/kjenn/blandet'; else routes.kjenn(mode); };
         view.focus(); return;
@@ -986,7 +992,7 @@
         $('#why').innerHTML = `<div class="callout ${ok ? 'good' : 'bad'}"><p><b>${ok ? 'Riktig.' : 'Feil.'}</b> Slik kjenner du den igjen: ${esc(cap(C.naar))}.${hits ? ' Ordene som avslører det, er markert i teksten.' : ''}</p>` +
           (ok ? '' : `<p id="kjvalgt">Du valgte «${esc(label(b.dataset.o))}». ${chosen.aldri ? esc(chosen.aldri) : 'Det passer når ' + esc(chosen.naar) + '.'}</p>`) +
           `<p><b>${isT ? 'Slik starter du:' : 'Slik gjør du det:'}</b> ${esc(isT ? C.start : C.slik)}</p>` +
-          `<p class="small">I eksamensboka: ${esc(C.mal)}. Hentet fra <a href="#/eksamen/${it.e.id}" target="_blank" rel="noopener">${kjSrc(it).replace(/^E/, 'e')}${isT ? ` (${it.t.weight} % av settet)` : ''}</a>, der fasit og løsning står (åpnes i ny fane).${note ? `<br>${note}` : ''}</p></div>` +
+          `<p class="small">I eksamensboka: ${esc(C.mal)}. Hentet fra <a href="#/eksamen/${it.e.id}/${it.t.nr}${isT ? '' : it.p.label}" target="_blank" rel="noopener">${kjSrc(it).replace(/^E/, 'e')}${isT ? ` (${it.t.weight} % av settet)` : ''}</a>, der fasit og løsning står (åpnes i ny fane).${note ? `<br>${note}` : ''}</p></div>` +
           `<button class="btn primary" type="button" id="nx">${i + 1 < pool.length ? 'Neste spørsmål' : 'Se resultat'}</button>`;
         $('#nx').onclick = () => { i++; show(); scrollTo(0, 0); }; $('#nx').focus({ preventScroll: true });
         $('#why').scrollIntoView({ block: 'nearest' });
@@ -1041,8 +1047,9 @@
   };
 
   // ---------- Ruter ----------
-  let firstLoad = true;
+  let firstLoad = true, afterRoute = null;
   function route() {
+    afterRoute = null;
     clearInterval(timerId); view.onchange = null; view.oninput = null; removeEventListener('resize', mockPad); document.documentElement.style.scrollPaddingTop = '';
     const parts = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/');
     const known = Object.prototype.hasOwnProperty.call(routes, parts[0]);
@@ -1060,6 +1067,7 @@
     scrollTo(0, 0);
     if (!firstLoad) view.focus({ preventScroll: true });
     firstLoad = false;
+    if (afterRoute) { const f = afterRoute; afterRoute = null; f(); }
   }
   addEventListener('hashchange', route);
   // En lenke til siden du allerede står på, endrer ikke adressen og gir derfor ingen hashchange. Vis siden på nytt fra toppen i stedet for å gjøre ingenting.

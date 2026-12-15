@@ -14,6 +14,8 @@
  *   grep[nøkkel]   g      oppgavetypen grepet hører til
  *                  gjor   svaralternativet: hva du gjør
  *                  naar, mal, sig som over. slik: fremgangsmåten. ctx: ord som markeres i oppgaveteksten over delspørsmålet
+ *                  vis    true når delspørsmålet ikke kan avgjøres uten oppgaveteksten. Da står teksten åpen også når den er lang
+ *                         (ellers er en oppgavetekst over 700 tegn lukket til du åpner den eller har svart)
  *                  lik    grep som er feil for de samme delspørsmålene (svaralternativer). Minst tre.
  *                  aldri  bare for vanlige feilgrep (nøkkel som begynner med x-): hvorfor grepet er feil. De har ingen delspørsmål.
  */
@@ -260,7 +262,7 @@
       naar: 'oppgaven handler om kassekreditt med ramme (limit), provisjon og utnyttelsesgrad',
       slik: 'Regn per kvartal: rente av det som er trukket, pluss provisjon av hele rammen, pluss tilleggsrente på det som er over grensen. Del kostnaden på trukket beløp. Effektiv årsrente = (1 + kvartalsrente)^4 − 1. Lav utnyttelse gir høy effektiv rente, fordi provisjonen fordeles på et lite beløp.',
       mal: '«Mal Lån», del C', sig: ['kassekreditt\\p{L}*', 'limit\\p{L}*', 'utnyttelsesgrad\\p{L}*', 'bevilgningsramme'],
-      lik: ['nominell', 'terminbelop', 'realrente', 'x-gebyr-prosent'] },
+      lik: ['nominell', 'terminbelop', 'realrente', 'x-kk-ramme'] },
 
     // ---------- Renteregning ----------
     'nv-belop': { g: 'rente',
@@ -373,7 +375,7 @@
       gjor: 'Snu formelen for beta: kovarians = beta · markedets varians',
       naar: 'oppgaven ber om kovariansen mellom en aksje og markedsporteføljen, og beta og markedets standardavvik er oppgitt',
       slik: 'Beta = kovarians med markedet / markedets varians. Altså kovarians = beta · markedets standardavvik². Husk å kvadrere standardavviket.',
-      mal: '«Mal Portefølje», del E', sig: ['kovariansen', 'markedsporteføljens avkastning'], ctx: ['markedsporteføljens standardavvik', 'aksjebeta'],
+      mal: '«Mal Portefølje», del E', sig: ['kovariansen', 'markedsporteføljens avkastning'], ctx: ['markedsporteføljens standardavvik', 'aksjebeta'], vis: true,
       lik: ['kov-korr', 'wacc', 'x-beta-std', 'sys-risiko'] },
 
     // ---------- WACC og skatt ----------
@@ -411,6 +413,8 @@
       aldri: 'Det er betalingen på et serielån. Et annuitetslån har samme terminbeløp hver gang, og det regnes med AVDRAG.' },
     'x-gebyr-prosent': { gjor: 'Regn gebyrene om til prosent av lånet, og legg dem til den nominelle renten',
       aldri: 'Gebyrer og provisjoner kan ikke legges rett til renten. De betales på andre tidspunkter og av andre beløp enn renten, så effektiv rente må regnes av de faktiske betalingene.' },
+    'x-kk-ramme': { gjor: 'Legg sammen rente og provisjon, del på hele kredittrammen, og regn om til år',
+      aldri: 'Kostnaden skal måles mot det du faktisk har lånt, altså trukket beløp. Deler du på hele rammen, ser en lite brukt kassekreditt billigere ut enn den er.' },
     'x-restgjeld-sum': { gjor: 'Trekk summen av terminbeløpene du har betalt, fra lånebeløpet',
       aldri: 'Terminbeløpene inneholder renter. Bare avdragene reduserer gjelden, så restgjelden er høyere enn dette.' },
     'x-gjeld-delt': { gjor: 'Del gjelden på det nye terminbeløpet',
@@ -453,8 +457,8 @@
       aldri: 'Kravene skal vektes med andelene egenkapital og gjeld, og gjeldsrenten skal være etter skatt.' },
     'x-wacc-uten-skatt': { gjor: 'Vei egenkapitalkravet og lånerenten før skatt med andelene',
       aldri: 'Rentene gir skattefradrag. Gjeldsrenten skal ganges med (1 − skattesats) når kontantstrømmen er etter skatt.' },
-    'x-skatt-avskr': { gjor: 'Trekk avskrivningene fra i kontantstrømmen hvert år, og regn skatt av resten',
-      aldri: 'Avskrivninger er ikke en utbetaling og skal ikke trekkes fra i kontantstrømmen. Bare skatten de sparer, er med.' },
+    'x-skatt-avskr': { gjor: 'Regn nåverdien av årsresultatet etter skatt, der avskrivningene er trukket fra som en kostnad',
+      aldri: 'Årsresultatet er ikke kontantstrøm. Avskrivninger er ingen utbetaling og skal ikke trekkes fra. De er bare med gjennom skatten de sparer, og investeringen og arbeidskapitalen kommer i tillegg.' },
     'x-skatt-slutt': { gjor: 'Regn nåverdien før skatt, og gang den med (1 − skattesats)',
       aldri: 'Investeringen og arbeidskapitalen skattlegges ikke, og avskrivningene gir fradrag over tid. Skatten må regnes inn i kontantstrømmen år for år.' },
     'x-salg-skatt': { gjor: 'Legg til nåverdien av salgssummen etter skatt: salgssum · (1 − skattesats)',

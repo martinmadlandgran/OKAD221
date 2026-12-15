@@ -432,7 +432,9 @@ def build_start(s, mals):
     s.blank()
     s.text('Malene dekker ikke opsjoner (kapittel 13), leasing og factoring (kapittel 7) eller kredittvurdering (kapittel 12). Formlene står i «Formler». '
            'Alle formler i malene er vanlige Excel-formler uten makroer, så de kan leses, kopieres og endres. Kontroller alltid svaret mot oppgaveteksten: '
-           'malen regner riktig bare når tallene og forutsetningene er de samme som i oppgaven.', F_MUTED)
+           'malen regner riktig bare når tallene og forutsetningene er de samme som i oppgaven. '
+           'Malene regner høyst 10 år, og del E og F i «Mal Lån» høyst 60 terminer. Går oppgaven lenger, sier malen fra med rød tekst. '
+           'Et tomt svar betyr at inndata mangler.', F_MUTED)
 
 
 def build_formler(s):

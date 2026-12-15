@@ -18,6 +18,7 @@ F_SEC = Font(name=FONT, size=12, bold=True)
 F_MUTED = Font(name=FONT, size=9, italic=True, color='555555')
 F_LINK = Font(name=FONT, size=10, color='0563C1', underline='single')
 F_IN = Font(name=FONT, size=10, color='1F3FBF')
+F_WARN = Font(name=FONT, size=10, bold=True, color='C00000')
 FILL_IN = PatternFill('solid', fgColor='DDEBF7')    # inndata: skriv tallene fra oppgaven her
 FILL_OPT = PatternFill('solid', fgColor='E2EFDA')   # forslag: formel som kan overskrives med et tall
 FILL_ANS = PatternFill('solid', fgColor='FFF2A8')   # svar
@@ -87,6 +88,12 @@ class Mal:
             c.number_format = fmt
         if name:
             self.a[name] = ref
+        return c
+
+    def warn(self, ref, formula, name=None):
+        """Rød advarsel. Formelen gir tom tekst så lenge arket kan regne riktig."""
+        c = self.put(ref, formula, 'c', name=name)
+        c.font = F_WARN
         return c
 
     def sec(self, r, text):
@@ -164,6 +171,7 @@ def mal_skatt(wb):
         P(f'B{19 + i}', lab)
         P(f'C{19 + i}', None, 'in', fmt, nm)
     P('E19', 'Installasjon og montering som aktiveres, tas med her.', 'm')
+    m.warn('E21', '=IF(C21>10,"Levetiden er over 10 år. Arket regner bare 10 år, så svarene i del D blir feil.","")', 'varsel_n')
     P('E22', 'Salgssummen skrives ned på saldoen («skattemessig gunstigste måte»).', 'm')
     P('E23', 'La stå tom når arbeidskapitalen er oppgitt i kroner, og skriv nivået i rad 31.', 'm')
 
@@ -211,8 +219,8 @@ def mal_skatt(wb):
         P(f'{c}41', f'=-$C$12*{c}40', 'c', KR)
         P(f'{c}42', '=-C19' if t == 0 else f'=IF({c}${RY}={RN},$C$22,0)', 'c', KR)
         if t == 0:
-            P(f'{c}43', '=C19*C20*C12/(C16+C20)', 'c', KR, 'nvspart')
-            P(f'{c}44', '=-C22*C20*C12/((C16+C20)*(1+C16)^C21)', 'c', KR)
+            P(f'{c}43', '=IFERROR(C19*C20*C12/(C16+C20),0)', 'c', KR, 'nvspart')
+            P(f'{c}44', '=IFERROR(-C22*C20*C12/((C16+C20)*(1+C16)^C21),0)', 'c', KR)
         P(f'{c}45', f'=-{c}31' if t == 0 else f'=IF({c}${RY}>{RN},0,-({c}31-{y(t - 1)}31))', 'c', KR)
         P(f'{c}46', None, 'in', KR, 'etter' if t == 0 else None)
         cc = P(f'{c}47', f'={c}40+SUM({c}41:{c}46)', 'c', KR, 'cf0' if t == 0 else None)
@@ -224,10 +232,11 @@ def mal_skatt(wb):
     P('C51', f'={y(0)}47+NPV(C16,{y(1)}47:{y(10)}47)', 'ans', KR, 'nnv')
     P('E51', '= kontantstrøm år 0 + NNV(krav; år 1 til 10)', 'm')
     P('B52', 'Internrente etter skatt')
-    P('C52', f'=IRR({y(0)}47:{y(10)}47)', 'ans', PCT, 'ir')
+    P('C52', f'=IFERROR(IRR({y(0)}47:{y(10)}47),"")', 'ans', PCT, 'ir')
     P('E52', '= IR(år 0 til 10). Sammenlignes med kravet.', 'm')
     P('B53', 'Konklusjon')
-    P('C53', '=IF(C51>=0,"Lønnsomt: nåverdien er positiv","Ulønnsomt: nåverdien er negativ")', 'c')
+    P('C53', '=IF(C51>0,"Lønnsomt: nåverdien er positiv",IF(C51<0,"Ulønnsomt: nåverdien er negativ",""))', 'c')
+    m.warn('B54', '=E21', 'varsel_svar')
     P('B55', 'Hva salgsverdien betyr for nåverdien', 'b')
     P('B56', 'Nåverdi av salgssummen')
     P('C56', '=C22/(1+C16)^C21', 'c', KR)
@@ -285,6 +294,7 @@ def mal_prosjekt(wb):
         P(f'B{7 + i}', lab)
         P(f'C{7 + i}', None, 'in', fmt, nm)
     P('E11', 'La stå tom når arbeidskapitalen er oppgitt i kroner, og skriv nivået i rad 18.', 'm')
+    m.warn('E8', '=IF(C8>10,"Levetiden er over 10 år. Arket regner bare 10 år, så svarene i del A og B blir feil.","")', 'varsel_n')
     m.years(13, 'År', Y0)
     RY, RN = 13, '$C$8'
     for i, (lab, nm) in enumerate([('Mengde (enheter)', 'mengde'), ('Pris per enhet', 'pris'), ('Variabel enhetskostnad', 'vek'), ('Betalbare faste kostnader', 'fast')]):
@@ -331,6 +341,7 @@ def mal_prosjekt(wb):
     P('C35', '=IFERROR(-PMT(C7,C8,C32),"")', 'ans', KR, 'annuitet')
     P('E35', '= −AVDRAG(krav; levetid; nåverdi)', 'm')
 
+    m.warn('B36', '=E8', 'varsel_svar')
     m.sec(37, 'B. Hvor mye tåler prosjektet? (kritiske verdier)')
     P('B38', 'Høyeste investering som gir nåverdi 0')
     P('C38', '=C9+C32', 'ans', KR, 'maks_inv')
@@ -376,6 +387,7 @@ def mal_prosjekt(wb):
         P(f'{c}61', f'=IFERROR(IRR({y(0)}{r}:{y(10)}{r}),"")', 'ans', PCT, f'ir{nm}')
         P(f'{c}62', pbs[i], 'ans', N2, f'payback{nm}')
         P(f'{c}63', f'=IFERROR(-PMT({c}58,{c}59,{c}60),"")', 'ans', KR, f'ann{nm}')
+    m.warn('G59', '=IF(MAX(C59:E59)>10,"Levetid over 10 år. Arket har bare 10 år med kontantstrøm, så annuiteten blir feil.","")', 'varsel_nC')
     P('G60', 'Velg prosjektet med høyest nåverdi når levetiden er lik.', 'm')
     P('G61', 'Internrenten kan rangere feil når prosjektene har ulik størrelse eller tidsprofil.', 'm')
     P('G63', 'Ulik levetid og gjentakelse: velg høyest annuitet (lavest årskostnad).', 'm')
@@ -428,7 +440,7 @@ def mal_portefolje(wb):
     for k in 'CDKLMNO':
         c = P(f'{k}16', f'=SUM({k}8:{k}15)', 'c', N4 if k in 'CD' else N6)
         c.font, c.border = F_BOLD, Border(top=THIN, bottom=Side(style='double', color='000000'))
-    P('E16', '=IF(AND(ABS(C16-1)<0.000001,ABS(D16-1)<0.000001),"","Sannsynlighetene skal summere til 1")', 'c').font = Font(name=FONT, size=10, bold=True, color='C00000')
+    m.warn('E16', '=IF(C16+D16=0,"",IF(AND(ABS(C16-1)<0.000001,ABS(D16-1)<0.000001),"","Sannsynlighetene skal summere til 1"))', 'varsel_p')
     m.note(17, 'Er det oppgitt observasjoner uten sannsynlighet, får hver rad sannsynligheten 1 / antall. Kovariansen i kolonne O forutsetter felles utfall: '
                'samme rad gjelder begge aksjene samtidig. Har aksjene hver sin fordeling, kan kovariansen ikke regnes ut fra tabellen, og oppgaven oppgir den (ofte 0).')
     m.head(19, {'B': 'Nøkkeltall', 'C': 'Aksje A', 'D': 'Aksje B'})
@@ -619,6 +631,7 @@ def mal_obligasjon(wb):
         P(f'B{r}', lab)
         for i, k in enumerate('CDE'):
             P(f'{k}{r}', None, 'in', fmt, nm if i == 0 else None)
+    m.warn('G25', '=IF(MAX(C25:E25)>10,"Løpetiden er over 10 år. Arket regner bare 10 år, så kurs, durasjon og avkastning til forfall blir feil.","")', 'varsel_lop')
     m.years(27, 'År', Y0)
     for i, (k, nm) in enumerate(zip('CDE', 'ABC')):
         P(f'B{28 + i}', f'Kontantstrøm {nm}')
@@ -647,6 +660,7 @@ def mal_obligasjon(wb):
         P(f'{k}45', f'=IF(ISBLANK({k}44),"",NPV({k}44,D{cf}:M{cf}))', 'ans', N2, 'nykurs' + nm)
         P(f'{k}46', f'=IF(ISBLANK({k}44),"",{k}45-{k}39)', 'c', N2)
         P(f'{k}47', f'=IF(ISBLANK({k}44),"",{k}45/{k}39-1)', 'c', PCT)
+    m.warn('G39', '=G25', 'varsel_svar')
     P('G40', 'Sum av (år · nåverdi) / kurs', 'm')
     P('G41', 'Skriv over når oppgaven oppgir hva obligasjonen omsettes for.', 'm')
     P('G42', 'Internrenten når du kjøper til markedskurs og får kupongene og pålydende', 'm')
@@ -673,13 +687,13 @@ def mal_laan(wb):
         P(f'C{7 + i}', None, 'in', fmt, nm)
     P('E7', 'Er gebyret lagt til lånet, skriver du hele lånet her og gebyret i C11.', 'm')
     P('E10', 'Månedlig 12, kvartalsvis 4, halvårlig 2, årlig 1', 'm')
-    rows = [(14, 'Terminrente', '=C8/C10', 'c', PCT4, 'i', 'Nominell årsrente / terminer per år'),
+    rows = [(14, 'Terminrente', '=IFERROR(C8/C10,0)', 'c', PCT4, 'i', 'Nominell årsrente / terminer per år'),
             (15, 'Antall terminer', '=C9*C10', 'c', '0', 'N', None),
-            (16, 'Terminbeløp (renter og avdrag)', '=-PMT(C14,C15,C7)', 'ans', KR2, 'pmt', '= −AVDRAG(terminrente; antall terminer; lån)'),
+            (16, 'Terminbeløp (renter og avdrag)', '=IFERROR(-PMT(C14,C15,C7),0)', 'ans', KR2, 'pmt', '= −AVDRAG(terminrente; antall terminer; lån)'),
             (17, 'Betaling per termin med gebyr', '=C16+C12', 'c', KR2, 'bet', None),
             (18, 'Netto utbetalt', '=C7-C11', 'c', KR2, 'netto', 'Lånebeløp − etableringsgebyr'),
-            (19, 'Effektiv terminrente', '=RATE(C15,-C17,C18)', 'c', PCT4, 'efft', '= RENTE(antall terminer; −betaling med gebyr; netto utbetalt)'),
-            (20, 'Effektiv årsrente', '=(1+C19)^C10-1', 'ans', PCT, 'eff', '(1 + effektiv terminrente)^terminer per år − 1'),
+            (19, 'Effektiv terminrente', '=IFERROR(RATE(C15,-C17,C18),"")', 'c', PCT4, 'efft', '= RENTE(antall terminer; −betaling med gebyr; netto utbetalt)'),
+            (20, 'Effektiv årsrente', '=IFERROR((1+C19)^C10-1,"")', 'ans', PCT, 'eff', '(1 + effektiv terminrente)^terminer per år − 1'),
             (21, 'Sum renter over hele løpetiden', '=C16*C15-C7', 'c', KR, 'sumrenter', None)]
     for r, lab, f, kind, fmt, nm, hint in rows:
         P(f'B{r}', lab)
@@ -737,8 +751,8 @@ def mal_laan(wb):
             (50, 'Nominell årsrente som gir den effektive renten', '=IF(ISBLANK(C49),"",C47*((1+C49)^(1/C47)-1))', 'ans', PCT, 'nomfraeff', 'terminer · ((1 + effektiv)^(1 / terminer) − 1)'),
             (52, 'Lånerente før skatt', '=C20', 'opt', PCT, 'rr', 'Forslaget er effektiv årsrente fra del A. Løsningsforslaget godtar også nominell rente.'),
             (53, 'Skattesats', None, 'in', PCT, 'rs', None), (54, 'Inflasjon', None, 'in', PCT, 'rj', None),
-            (55, 'Rente etter skatt', '=C52*(1-C53)', 'c', PCT, 'retter', 'Rente · (1 − skattesats)'),
-            (56, 'Realrente etter skatt', '=(1+C55)/(1+C54)-1', 'ans', PCT, 'real', '(1 + rente etter skatt) / (1 + inflasjon) − 1')]
+            (55, 'Rente etter skatt', '=IFERROR(C52*(1-C53),"")', 'c', PCT, 'retter', 'Rente · (1 − skattesats)'),
+            (56, 'Realrente etter skatt', '=IFERROR((1+C55)/(1+C54)-1,"")', 'ans', PCT, 'real', '(1 + rente etter skatt) / (1 + inflasjon) − 1')]
     for r, lab, f, kind, fmt, nm, hint in rows:
         P(f'B{r}', lab)
         P(f'C{r}', f, kind, fmt, nm)
@@ -757,7 +771,7 @@ def mal_laan(wb):
         P(f'{c}66', None, 'in', PCT, 'ku' if j == 0 else None)
         P(f'{c}67', f'=$C$59*{c}66', 'c', KR)
         g = '$C$59*IF(ISBLANK($C$64),1,$C$64)'
-        P(f'{c}68', f'=($C$60*MIN({c}67,{g})+($C$60+$C$63)*MAX(0,{c}67-{g}))/$C$62', 'c', KR)
+        P(f'{c}68', f'=IFERROR(($C$60*MIN({c}67,{g})+($C$60+$C$63)*MAX(0,{c}67-{g}))/$C$62,0)', 'c', KR)
         P(f'{c}69', '=$C$61*$C$59', 'c', KR)
         P(f'{c}70', f'={c}68+{c}69', 'c', KR)
         P(f'{c}71', f'=IF(ISBLANK({c}66),"",{c}70/{c}67)', 'c', PCT4)
@@ -773,7 +787,7 @@ def mal_laan(wb):
             (80, 'Dager i året', None, 'in', '0', 'ld', 'Bruk tallet oppgaven oppgir. Bokas løsninger bruker 360 i de fleste oppgavene.'),
             (81, 'Rente for kredittiden', '=(1+C78)/(1-C75)-1', 'c', PCT4, 'lp', 'Du betaler (1 + tillegg) senere i stedet for (1 − rabatt) nå.'),
             (82, 'Kredittid (dager)', '=C79-C76', 'c', '0', 'lk', None),
-            (83, 'Effektiv årsrente', '=(1+C81)^(C80/C82)-1', 'ans', PCT, 'leff', 'Lån i banken lønner seg når lånerenten er lavere enn dette.')]
+            (83, 'Effektiv årsrente', '=IFERROR((1+C81)^(C80/C82)-1,"")', 'ans', PCT, 'leff', 'Lån i banken lønner seg når lånerenten er lavere enn dette.')]
     for r, lab, f, kind, fmt, nm, hint in rows:
         P(f'B{r}', lab)
         P(f'C{r}', f, kind, fmt, nm)
@@ -784,12 +798,13 @@ def mal_laan(wb):
     rows = [(86, 'Lånebeløp', '=C7', 'opt', KR, 'sL'), (87, 'Nominell årsrente', '=C8', 'opt', PCT, 'sr'), (88, 'Løpetid (år)', '=C9', 'opt', '0', 'saar'),
             (89, 'Terminer per år', '=C10', 'opt', '0', 'sm'), (90, 'Etableringsgebyr', '=C11', 'opt', KR, 'setab'), (91, 'Termingebyr', '=C12', 'opt', KR, 'stg'),
             (92, 'Avdragsfrie terminer i starten', None, 'in', '0', 'fri'), (93, 'Antall terminer (høyst 60)', '=C88*C89', 'c', '0', 'sN'),
-            (94, 'Effektiv terminrente', '=IRR(F98:F158,0.01)', 'c', PCT4, 'sefft'), (95, 'Effektiv årsrente', '=(1+C94)^C89-1', 'ans', PCT, 'seff')]
+            (94, 'Effektiv terminrente', '=IF(C93>60,"",IFERROR(IRR(F98:F158,0.01),""))', 'c', PCT4, 'sefft'), (95, 'Effektiv årsrente', '=IFERROR((1+C94)^C89-1,"")', 'ans', PCT, 'seff')]
     for r, lab, f, kind, fmt, nm in rows:
         P(f'B{r}', lab)
         P(f'C{r}', f, kind, fmt, nm)
     P('D86', '← forslagene er hentet fra del A', 'm')
     P('D92', 'Avdragsfritt lån: antall terminer − 1', 'm')
+    m.warn('D93', '=IF(C93>60,"Del E regner høyst 60 terminer. Lånet her har flere, så effektiv rente vises ikke.","")', 'varsel_sN')
     m.head(97, {'B': 'Termin', 'C': 'Restgjeld ved start', 'D': 'Avdrag', 'E': 'Rente', 'F': 'Kontantstrøm'})
     m.ws.row_dimensions[97].height = 28
     P('B98', 0, 'c', '0').alignment = Alignment(horizontal='left')
@@ -806,12 +821,13 @@ def mal_laan(wb):
     rows = [(86, 'Mottatt i dag (kontantpris eller netto lån)', None, 'in', KR2, 'cm'), (87, 'Fast betaling per termin, med gebyr', None, 'in', KR2, 'cb'),
             (88, 'Herav gebyr per termin', None, 'in', KR2, 'cg'), (89, 'Antall terminer (høyst 60)', None, 'in', '0', 'cn'), (90, 'Terminer per år', None, 'in', '0', 'cmm'),
             (91, 'Ekstra betaling i første termin', None, 'in', KR2, 'c1'), (92, 'Ekstra betaling i siste termin', None, 'in', KR2, 'cs'),
-            (93, 'Effektiv terminrente', '=IRR(I98:I158,0.01)', 'c', PCT4, 'cefft'), (94, 'Effektiv årsrente', '=(1+K93)^K90-1', 'ans', PCT, 'ceff'),
+            (93, 'Effektiv terminrente', '=IF(K89>60,"",IFERROR(IRR(I98:I158,0.01),""))', 'c', PCT4, 'cefft'), (94, 'Effektiv årsrente', '=IFERROR((1+K93)^K90-1,"")', 'ans', PCT, 'ceff'),
             (95, 'Nominell årsrente (uten gebyrer)', '=IFERROR(K90*RATE(K89,-(K87-K88),K86),"")', 'ans', PCT, 'cnom')]
     for r, lab, f, kind, fmt, nm in rows:
         P(f'H{r}', lab)
         P(f'K{r}', f, kind, fmt, nm)
     P('L92', 'For eksempel kontantprisen ved rentefri kreditt.', 'm')
+    m.warn('L89', '=IF(K89>60,"Del F regner høyst 60 terminer, så effektiv rente vises ikke.","")', 'varsel_cn')
     P('L95', 'Gjelder like terminbeløp uten ekstra betaling til slutt.', 'm')
     m.head(97, {'H': 'Termin', 'I': 'Kontantstrøm'})
     P('H98', 0, 'c', '0')
@@ -856,15 +872,15 @@ def mal_levetid(wb):
     P('B20', 'Høyeste nåverdi')
     P('C20', '=MAX(D17:M17)', 'c', KR, 'maksnnv')
     P('B21', 'Optimal levetid for en engangsinvestering (år)')
-    P('C21', '=INDEX(D14:M14,MATCH(C20,D17:M17,0))', 'ans', '0', 'opt1')
+    P('C21', '=IFERROR(INDEX(D14:M14,MATCH(C20,D17:M17,0)),"")', 'ans', '0', 'opt1')
     P('E21', 'Levetiden med høyest nåverdi', 'm')
     P('B22', 'Høyeste nåverdiannuitet')
     P('C22', '=MAX(D18:M18)', 'c', KR, 'maksann')
     P('B23', 'Optimal utskiftingstid ved gjentakelse i all fremtid (år)')
-    P('C23', '=INDEX(D14:M14,MATCH(C22,D18:M18,0))', 'ans', '0', 'opt2')
+    P('C23', '=IFERROR(INDEX(D14:M14,MATCH(C22,D18:M18,0)),"")', 'ans', '0', 'opt2')
     P('E23', 'Levetiden med høyest nåverdiannuitet. Er alt kostnader, er det lavest årskostnad.', 'm')
     P('B24', 'Nåverdi av en evig kjede med optimal utskifting')
-    P('C24', '=C22/C8', 'c', KR, 'kjede')
+    P('C24', '=IFERROR(C22/C8,"")', 'c', KR, 'kjede')
     m.note(25, 'Nåverdien ved en levetid = − investering + nåverdien av driften til og med det året + nåverdien av salgsverdien det året. '
                'Nåverdiannuitet = −AVDRAG(krav; levetid; nåverdi). Investeringen er lønnsom når nåverdien er positiv ved optimal levetid.')
     m.sec(27, 'C. Lønner det seg å beholde eiendelen ett år til?')
@@ -918,7 +934,7 @@ def mal_rente(wb):
     m.sec(39, 'C. Evigvarende og voksende beløp')
     block([(40, 'Beløp det første året (om ett år)', None, 'in', KR2, 'f_c', None), (41, 'Avkastningskrav', None, 'in', PCT, 'f_r', None), (42, 'Årlig vekst (valgfri)', None, 'in', PCT, 'f_g', None),
            (43, 'Antall år, for voksende beløp i en avgrenset periode (valgfri)', None, 'in', N2, 'f_n', None),
-           (44, 'Nåverdi av evigvarende like beløp', '=C40/C41', 'ans', KR2, 'f_evig', 'Beløp / krav'),
+           (44, 'Nåverdi av evigvarende like beløp', '=IFERROR(C40/C41,"")', 'ans', KR2, 'f_evig', 'Beløp / krav'),
            (45, 'Nåverdi av evigvarende beløp med vekst', '=IFERROR(C40/(C41-C42),"")', 'ans', KR2, 'f_vekst', 'Beløp første år / (krav − vekst). Kravet må være høyere enn veksten.'),
            (46, 'Nåverdi av voksende beløp i n år', '=IF(ISBLANK(C43),"",IF(C41=C42,C43*C40/(1+C41),C40/(C41-C42)*(1-((1+C42)/(1+C41))^C43)))', 'ans', KR2, 'f_ann',
             'Beløp / (krav − vekst) · (1 − ((1 + vekst) / (1 + krav))^n)')])
@@ -941,6 +957,7 @@ def mal_rente(wb):
 # ---------- Eksempler og kontrolltall ----------
 # CASES[fane] = liste av (kilde, inndata, fasit). Første tilfelle står i fanen når boka åpnes.
 # Fasit er {navn: (verdi, toleranse)} og er hentet fra løsningsforslagene slik de står i js/data/eksamen-*.js.
+# varsel_…=True i fasiten betyr at eksempelet skal utløse den advarselen. Alle andre advarsler skal være tomme.
 M = 1e6
 CASES = {}
 CASES['Mal WACC og skatt'] = [
@@ -967,6 +984,9 @@ CASES['Mal WACC og skatt'] = [
      dict(rf=.03, rm=.10, beta=1.3, rg=.05, gandel=.50, s=.22, inv=10 * M, a=.20, n=5, sv=0, akpct=.15,
           mengde=100000, mengde_vekst=.05, pris=60, pris_vekst=.02, vek=25, vek_vekst=.03, fast=1020000, fast_vekst=.02),
      dict(nnv=(203081, 2))),
+    ('Eksamen 2022 oppgave 4a: bare del A er fylt ut, resten av fanen er tom',
+     dict(rf=.0289, rm=.10, beta=1.54, rg=.0545, gandel=.40, s=.22),
+     dict(re=(.138394, 1e-6), wacc=(.10004, 5e-6), nnv=(0, 1e-9), nvspart=(0, 1e-9))),
 ]
 A24 = [-10.9 * M, 3 * M, 3 * M, 3 * M, 3 * M, 3.9 * M]
 B24 = [-13.9 * M, 3.8 * M, 3.8 * M, 3.8 * M, 3.8 * M, 4.7 * M]
@@ -1039,10 +1059,11 @@ CASES['Mal Lån'] = [
           leff=(.2743, 5e-5), ceff=(.0800, 5e-5))),
     ('Eksamen 2022 oppgave 2: boliglån, restgjeld med 10 år igjen',
      dict(L=2975000, r=.0335, aar=20, m=12, etab=3200, tg=65, rest=120),
-     dict(pmt=(17025.37, .005), bet=(17090.37, .005), rente1=(8305.21, .005), avdrag1=(8720.17, .005), efft=(.002837, 5e-7), eff=(.0346, 5e-5), restgjeld=(1734014, 1))),
+     dict(pmt=(17025.37, .005), bet=(17090.37, .005), rente1=(8305.21, .005), avdrag1=(8720.17, .005), efft=(.002837, 5e-7), eff=(.0346, 5e-5), restgjeld=(1734014, 1),
+          varsel_sN=True)),   # 240 terminer: del E (det samme lånet som serielån) sier fra at den ikke regner så langt
     ('Eksamen 2022 oppgave 2e: 20 000 per måned fra start',
      dict(L=2975000, r=.0335, aar=20, m=12, etab=3200, tg=65, rest=240, egenpmt=20000),
-     dict(restgjeld=(2975000, .01), nper=(192.48, .005), nperaar=(16.04, .005))),
+     dict(restgjeld=(2975000, .01), nper=(192.48, .005), nperaar=(16.04, .005), varsel_sN=True)),
     ('Eksamen 2019 oppgave 2a–c: annuitetslån per måned, fastrente og serielån per år',
      dict(L=M, r=.04, aar=4, m=12, etab=1200, tg=100, rest=12, nyr=.035, sm=1),
      dict(efft=(.003570, 5e-7), eff=(.04369, 5e-6), restgjeld=(265168, 1), nvny=(265881, 1), kurs=(713, 1), seff=(.0407, 5e-5))),
@@ -1055,6 +1076,9 @@ CASES['Mal Lån'] = [
     ('Eksamen 2025 oppgave 3b–c: avbetaling over 24 måneder med etableringsgebyr. Kapitteloppgave 7.1d: betaling etter forfall',
      dict(cm=15490, cb=767.21, cg=49, cn=24, cmm=12, c1=499, lr=.02, la=15, lb=45, lt=.015, lc=60, ld=360),
      dict(cnom=(.1048, 5e-5), ceff=(.2256, 5e-5), cefft=(.0171, 5e-5), leff=(.3241, 5e-5))),
+    ('Eksamen 2019 oppgave 2d: bare del C (kassekreditt) er fylt ut, resten av fanen er tom',
+     dict(kl=M, kr=.07, kp=.003, km=4, kt=.02, kg=.6, ku=[.4, .5, .8]),
+     dict(keffA=(.1038, 5e-5), keffB=(.0974, 5e-5), keffC=(.0931, 5e-5), pmt=(0, 1e-9))),
 ]
 CASES['Mal Levetid'] = [
     ('Eksamen 2020 oppgave 2. Fasit: høyest nåverdi ved 4 år (1 074 940), høyest nåverdiannuitet ved 3 år (400 665).',
@@ -1077,6 +1101,17 @@ CASES['Mal Rente'] = [
     ('Evigvarende med vekst (fra den opprinnelige malen) og voksende annuitet mot ledd for ledd',
      dict(f_c=240172, f_r=.047, f_g=.015, f_n=3, d_c=1000, d_r=.05, d_n=10, d_type=1, c_pv=100, c_fv=200, c_rate=.07),
      dict(f_vekst=(7505375, .01), f_ann=(240172 / 1.047 + 240172 * 1.015 / 1.047 ** 2 + 240172 * 1.015 ** 2 / 1.047 ** 3, .01), d_pv=(8107.82, .01), d_fv=(13206.79, .01), c_aar=(10.2448, 5e-4))),
+]
+
+# Inndata utenfor det arket kan regne: (fane, inndata, cellene som da skal vise en advarsel). I alle eksemplene over skal de samme cellene være tomme.
+VARSLER = [
+    ('Mal WACC og skatt', dict(CASES['Mal WACC og skatt'][0][1], n=12), ['varsel_n', 'varsel_svar']),
+    ('Mal Prosjekt', dict(P23, n=12), ['varsel_n', 'varsel_svar', 'varsel_nC']),   # prosjekt A i del C henter levetiden fra del A
+    ('Mal Prosjekt', dict(kravC=.10, nA=5, nB=12, cfA=[-1000] + [300] * 5, cfB=[-1000] + [200] * 10), ['varsel_nC']),
+    ('Mal Obligasjon', dict(flat=.10, paal=1000, kup=.03, lop=12), ['varsel_lop', 'varsel_svar']),
+    ('Mal Lån', dict(L=M, r=.04, aar=10, m=12, etab=1200, tg=100), ['varsel_sN']),
+    ('Mal Lån', dict(cm=15490, cb=300, cg=49, cn=72, cmm=12), ['varsel_cn']),
+    ('Mal Portefølje', dict(pA=ST([.3, .4, .2]), rA=ST([.10, .15, .10]), rB=ST([.10, .15, .10])), ['varsel_p']),
 ]
 
 BUILDERS = [mal_skatt, mal_portefolje, mal_prosjekt, mal_obligasjon, mal_laan, mal_levetid, mal_rente]

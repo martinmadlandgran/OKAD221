@@ -1,5 +1,7 @@
 """Kontrollerer malfanene i eksamensboka: bygger hver fane tom, legger inn tallene fra en eksamensoppgave,
 lar LibreOffice regne ut formlene og sammenligner med fasiten i tools/excel_mal.py (CASES).
+Ingen fane skal vise en feilverdi, verken tom eller med et eksempel i, og advarslene skal være tomme.
+Inndata utenfor det arket kan regne (VARSLER, for eksempel levetid over 10 år), skal gi en advarsel.
 Til slutt kontrolleres filen som faktisk ligger ute (excel/OKAD221_eksamen.xlsx): tallene som er lagret i malfanene,
 skal være eksempelets fasit, og ingen celle skal vise en feilverdi.
 
@@ -36,20 +38,39 @@ def main():
             path = os.path.join(tmp, f'{len(jobs):02d}.xlsx')
             wb.save(path)
             jobs.append((path, m, src, expect))
+    # Tomme faner, og inndata utenfor det arket kan regne. Fasit None: bare feilverdier og advarsler kontrolleres.
+    builders = {b(Workbook()).name: b for b in X.BUILDERS}
+    extra = [(name, {}, 'tom fane', []) for name in builders] + [(name, inp, 'utenfor grensen', keys) for name, inp, keys in X.VARSLER]
+    for name, inputs, what, keys in extra:
+        wb = Workbook()
+        m = builders[name](wb)
+        del wb['Sheet']
+        X.apply(m.ws, m.a, inputs)
+        path = os.path.join(tmp, f'{len(jobs):02d}.xlsx')
+        wb.save(path)
+        jobs.append((path, m, what, keys))
     out = recalc([j[0] for j in jobs], os.path.join(tmp, 'ut'))
     if out is None:
         print('LibreOffice (soffice) finnes ikke. Malfanene er ikke kontrollert.')
         sys.exit(2)
-    bad = n = 0
+    bad = n = nw = 0
     for (path, m, src, expect), res in zip(jobs, out):
         ws = load_workbook(res, data_only=True)[m.name]
-        # Eksempelet som står i boka, skal ikke gi en eneste feilverdi. De andre eksemplene fyller bare ut delene de tester.
-        first = src == X.CASES[m.name][0][0]
-        errs = [c.coordinate for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith('#')] if first else []
+        # Ingen feilverdier, heller ikke i delene eksempelet lar stå tomme: på eksamen fylles ofte bare én del ut.
+        errs = [c.coordinate for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith(('#', 'Err:'))]
         if errs:
             bad += 1
             print(f'FEIL {m.name}: feilverdier i {errs[:8]} ({src})')
-        for key, (want, tol) in expect.items():
+        # Advarslene (celler med navn som begynner med «varsel») er tomme, unntatt de som inndataene skal utløse.
+        due = expect if isinstance(expect, list) else [k for k, v in expect.items() if v is True]
+        for key in [k for k in m.a if k.startswith('varsel')]:
+            txt, nw = ws[m.a[key]].value, nw + 1
+            if bool(txt) != (key in due):
+                bad += 1
+                print(f'FEIL {m.name} · {src}: advarselen {key} ({m.a[key]}) ' + ('mangler' if key in due else f'vises uten grunn: {txt!r}'))
+        if isinstance(expect, list):
+            continue
+        for key, (want, tol) in ((k, v) for k, v in expect.items() if v is not True):
             got = ws[m.a[key]].value
             n += 1
             if not isinstance(got, (int, float)) or abs(got - want) > tol:
@@ -78,13 +99,18 @@ def main():
             if src not in str(ws[m.a['eksempel']].value or ''):
                 bad += 1
                 print(f'FEIL boka · {m.name}: linjen om hvilket eksempel som står i fanen, mangler')
-            for key, (want, tol) in expect.items():
+            for key in [k for k in m.a if k.startswith('varsel')]:
+                if ws[m.a[key]].value:
+                    bad += 1
+                    print(f'FEIL boka · {m.name}: advarselen i {m.a[key]} vises i filen som lastes ned')
+            for key, (want, tol) in ((k, v) for k, v in expect.items() if v is not True):
                 got = ws[m.a[key]].value
                 n += 1
                 if not isinstance(got, (int, float)) or abs(got - want) > tol:
                     bad += 1
                     print(f'FEIL boka · {m.name}: {key} ({m.a[key]}) = {got!r}, fasit {want}. Er boka bygget på nytt etter siste endring?')
-    print(f'{len(jobs)} eksempler i {len(X.BUILDERS)} malfaner, {n} kontrolltall, {bad} avvik')
+    ncase = sum(len(v) for v in X.CASES.values())
+    print(f'{ncase} eksempler i {len(X.BUILDERS)} malfaner, {n} kontrolltall, {len(X.BUILDERS)} tomme faner og {len(X.VARSLER)} tilfeller utenfor grensene, {nw} advarsler kontrollert, {bad} avvik')
     sys.exit(1 if bad else 0)
 
 
