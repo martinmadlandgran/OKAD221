@@ -49,6 +49,7 @@ Arbeidet gjøres i bølger. Etter hver bølge rapporterer Claude i dette formate
 | 27 | Kapittelmerke i Excel, pensum per deloppgave på siden, Øv-meny i prognosen, Kalkulatorer i menyen | Ferdig |
 | 28 | Eksamensboka: Excel-fil med sju maler som regner, formelark og fasit, kontrollert mot 30 oppgaver | Ferdig |
 | 29 | «Kjenn igjen oppgaven»: quiz med ordrett eksamenstekst, oppgavetype for hele oppgaver og grep for delspørsmål | Ferdig |
+| 30 | Gjennomgang av «Kjenn igjen oppgaven» og eksamensboka: lenke rett til oppgaven, to feilsvar som kunne forsvares, feilverdier og advarsler i malene | Ferdig |
 
 ## Bølge 4: faglig kvalitetssikring (ferdig)
 
@@ -782,11 +783,41 @@ Kontroller i `e2e.js` (51 nye):
 
 Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål, gyldig merking av 36 hele oppgaver og 122 delspørsmål), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `tools/e2e.js` 878 bestått.
 
+## Bølge 30: gjennomgang av «Kjenn igjen oppgaven» og eksamensboka (ferdig)
+
+Meldingen for bølgen hadde plassholderen «<funn>» stående. Eier valgte at Claude skulle lete selv. Alle 158 spørsmål er lest med riktig svar, feilsvar, signalord og forklaring, quizen er brukt i nettleser på mobilbredde, og malene i eksamensboka er regnet ut tomme, delvis utfylt og med tall utenfor det de er bygget for.
+
+Funn i «Kjenn igjen oppgaven», og hva som er gjort:
+
+- **Lenken til eksamenssettet havnet øverst i settet.** Forklaringen sier «Hentet fra eksamen 2023, oppgave 4c, der fasit og løsning står», men lenken åpnet toppen av siden, og oppgaven måtte letes frem. Nå går lenken rett til oppgaven eller deloppgaven (`#/eksamen/2023/4c`): den står øverst på skjermen under topplinjen, har en strek i margen og fokus, og fasiten er fortsatt lukket. Det samme gjelder lenkene på resultatsiden. Peker en lenke på en oppgave som ikke finnes, sier siden fra og viser hele settet.
+- **Feilsvaret «Trekk avskrivningene fra i kontantstrømmen hvert år, og regn skatt av resten» (nåverdi etter skatt) kunne forsvares.** Lest som «skattegrunnlaget er kontantstrøm minus avskrivning» er det en gyldig måte å regne skatten på år for år. Det er skrevet om til «Regn nåverdien av årsresultatet etter skatt, der avskrivningene er trukket fra som en kostnad», som alltid er feil.
+- **Feilsvaret «Regn gebyrene om til prosent av lånet, og legg dem til den nominelle renten» kunne forsvares for kassekreditt (2019 oppgave 2d).** Provisjonen i prosent av trukket beløp lagt til renten per kvartal er nettopp mellomregningen i løsningen. Det er tatt ut for kassekreditt og erstattet med «Legg sammen rente og provisjon, del på hele kredittrammen, og regn om til år», som er en vanlig feil. For effektiv rente på lån står det gamle feilsvaret som før.
+- **Oppgaveteksten var lukket der den trengs.** I 2019 oppgave 3c (kovarians med markedsporteføljen) står beta og markedets standardavvik bare i oppgaveteksten, som er over 700 tegn og derfor var lukket. Uten den kan ikke «snu formelen for beta» skilles fra «regn kovariansen fra utfallene». Koden hadde en bryter for dette (`vis`) som ingen grep brukte. Den er satt for dette grepet og forklart i `js/data/kjenn.js`.
+- Ikke funnet: feil riktig svar, signalord som ikke treffer teksten, eller avvik fra kildene. Skrivefeilene i oppgavetekstene («totalavlastningskrav», «år. år», «Fire eksempel» og flere) står slik i eksamenssettene og er beholdt, siden teksten skal være ordrett.
+
+Funn i eksamensboka, og hva som er gjort:
+
+- **Feilverdier i tomme deler.** Bølge 28 sa at tomme deler gir tomme svar. Det stemte for tre av sju maler. En tom «Mal Lån» viste `#DIV/0!` i 44 celler, «Mal WACC og skatt» i 9, «Mal Levetid» i 3 og «Mal Rente» i 1. Det samme skjedde når bare én del var fylt ut, for eksempel bare kassekreditt eller bare del F i «Mal Lån». 21 formler er sikret. Tomme deler gir nå 0 eller tomt svar, og konklusjonen i «Mal WACC og skatt» står tom til det finnes en nåverdi (den sa «Lønnsomt» ved nåverdi 0).
+- **Gale svar uten varsel utenfor grensene.** Malene regner 10 år, og tabellene for serielån og fri betalingsrekke har 60 terminer. Med levetid 12 år regnet «Mal WACC og skatt» og «Mal Prosjekt» bare 10 år og tok aldri med salgsverdi og frigjort arbeidskapital. En obligasjon med 12 års løpetid fikk kurs 184 i stedet for 523, fordi pålydende aldri kom med. Et serielån med 120 terminer fikk effektiv rente −14,7 %. Nå står det en advarsel i rød tekst ved inndataene og ved svarene, og effektiv rente i del E og F i «Mal Lån» vises ikke når tabellen er for kort. Et boliglån over 20 år i del A regnes som før. Del E, som foreslår det samme lånet som serielån, sier da at den ikke regner så langt.
+- Advarselen om at sannsynlighetene skal summere til 1, vises ikke lenger i en helt tom fane.
+- «Start» sier nå at malene regner høyst 10 år (60 terminer i del E og F), at rød tekst er en advarsel, og at et tomt svar betyr at inndata mangler.
+- Tallene i malene er uendret for alle gyldige inndata: de 30 eksemplene fra bølge 28 gir de samme 255 kontrolltallene.
+
+Kontroller:
+
+- `tools/excel_check.py` kontrollerer nå også at ingen fane viser feilverdi, verken tom eller med et hvilket som helst av eksemplene i (før: bare det første eksempelet i hver fane), at alle advarsler er tomme for gyldige inndata, og at sju tilfeller utenfor grensene (`VARSLER` i `tools/excel_mal.py`) gir advarsel. To nye eksempler i `CASES`: bare del A i «Mal WACC og skatt» (2022 oppgave 4a, WACC 10,004 %) og bare kassekreditt i «Mal Lån» (2019 oppgave 2d), begge i en ellers tom fane.
+- `tools/e2e.js` har 40 nye kontroller: lenken til oppgaven i 320, 390 og 1200 px (plassering, fokus, strek, lukket fasit, ny lenke i samme sett, hel oppgave, oppgave som ikke finnes, settet uten oppgave i lenken), alle 158 lenker fra quizen, ny fane uten at runden går tapt, resultatsiden, åpen oppgavetekst for 2019 oppgave 3c og lukket for 2025 oppgave 5a, de to feilsvarene, og eksamensboka (advarslene finnes, ingen vises med eksempeltallene, Start forklarer dem).
+- Versjonsnummeret er økt til `?v=31`.
+
+Observert, ikke endret: lastes siden på nytt midt i en runde, eller brukes tilbake-knappen, starter runden på nytt med nye spørsmål. Svarene som er gitt, og repetisjonslisten er lagret. Det gjelder begge quizene. Se spørsmål til eier i rapporten.
+
+Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål, gyldig merking av 36 hele oppgaver og 122 delspørsmål, 33 feilgrep), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `python3 tools/excel_check.py` OK (32 eksempler, 263 kontrolltall, 7 tomme faner, 7 tilfeller utenfor grensene, 0 avvik), `tools/e2e.js` 918 bestått.
+
 ## Åpne punkter
 
-- Svaralternativene i «Kjenn igjen oppgaven» er skrevet og merket av Claude ut fra oppgavetekstene og løsningsforslagene. At hvert feilsvar faktisk er feil for hvert delspørsmål, er lest gjennom, men ikke kontrollert av en fagperson. Finner eier et spørsmål der to svar kan forsvares, tas feilsvaret ut av `lik` for det grepet.
+- Svaralternativene i «Kjenn igjen oppgaven» er skrevet og merket av Claude ut fra oppgavetekstene og løsningsforslagene. At hvert feilsvar faktisk er feil for hvert delspørsmål, er lest gjennom, men ikke kontrollert av en fagperson. Finner eier et spørsmål der to svar kan forsvares, tas feilsvaret ut av `lik` for det grepet. Bølge 30 fant og rettet to slike ved ny gjennomlesing. Punktet står til en fagperson har sett på dem.
 
-- Eksamensboka er bare regnet ut og kontrollert i LibreOffice. Den er ikke åpnet i Excel. Det må eier teste: at boka åpnes uten advarsel om reparasjon, at tallene i malene er de samme som i linjen øverst, og at Målsøking virker.
+- Eksamensboka er bare regnet ut og kontrollert i LibreOffice. Den er ikke åpnet i Excel. Det må eier teste: at boka åpnes uten advarsel om reparasjon, at tallene i malene er de samme som i linjen øverst, og at Målsøking virker. Etter bølge 30 bør eier også se at tomme deler ikke viser `#DIV/0!`, og at den røde advarselen kommer når levetiden settes til 12 år.
 - Om egne Excel-filer er tillatt på eksamen, er ikke kjent. Eier må sjekke eksamensinformasjonen.
 
 - Altmans grenseverdier (1,81 og 2,99) er ikke kontrollert mot læreboka. Beholdt i oppgaveteksten, avgjort av eier.
@@ -800,16 +831,18 @@ Avgjort av eier etter bølge 6: de fire nye typene holdes utenfor prøveeksamene
 
 ## Neste bølge (forslag)
 
-«Kjenn igjen oppgaven» bygger bare på de ti eksamenssettene. To utvidelser ligger nær: spørsmål laget av oppgavegeneratorene, så typene som ikke har vært gitt (opsjoner, leasing, factoring, kredittpolitikk) også kan øves, og «feller i teksten», der man skal peke ut opplysningene som ikke skal med i kontantstrømmen. Meldingen under er laget for funn. Bytt punkt 1 med en av utvidelsene for mer innhold. Erstatt «<funn>» med selve funnet, ellers spør Claude hva bølgen skal inneholde.
+De to utvidelsene av «Kjenn igjen oppgaven» står fortsatt: spørsmål laget av oppgavegeneratorene, så typene som ikke har vært gitt (opsjoner, leasing, factoring, kredittpolitikk) også kan øves, og «feller i teksten», der man skal peke ut opplysningene som ikke skal med i kontantstrømmen. Den første gir mest nytt innhold. Meldingen under har tre valg i punkt 1. Stryk de to som ikke gjelder. Står alle tre igjen, spør Claude hva bølgen skal inneholde.
 
 ## Melding for neste bølge (kopier inn i ny chat)
 
 ```text
-Kjør bølge 30 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
+Kjør bølge 31 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
 
-Innhold i bølge 30:
-1. Rett det jeg har funnet i bruk av «Kjenn igjen oppgaven», eksamensboka eller siden (side eller fane, hva jeg gjorde og hva som skjedde): <funn>.
-2. Endres merkingen i js/data/kjenn.js: kjør node tools/check.js 3000. Endres malene: legg til et eksempel i CASES i tools/excel_mal.py, kjør python3 tools/excel.py og python3 tools/excel_check.py.
+Innhold i bølge 31 (behold ett av valgene i punkt 1):
+1a. Rett det jeg har funnet i bruk av siden eller eksamensboka (side eller fane, hva jeg gjorde og hva som skjedde): <funn>.
+1b. Utvid «Kjenn igjen oppgaven» med spørsmål laget av oppgavegeneratorene, så oppgavetypene som ikke har vært gitt på eksamen (opsjoner, leasing, factoring, kredittpolitikk), også kan øves. Teksten skal være generatorens oppgavetekst uten tittel og hint, og hvert spørsmål skal ha merkede signalord og forklaring som i dag.
+1c. Lag «feller i teksten» i «Kjenn igjen oppgaven»: vis en eksamenstekst og la meg peke ut opplysningene som ikke skal med i kontantstrømmen (sunk cost, fordelte felleskostnader, avskrivninger), med forklaring etterpå.
+2. Endres merkingen i js/data/kjenn.js: kjør node tools/check.js 3000. Endres malene: legg til et eksempel i CASES (og et tilfelle i VARSLER for en ny grense) i tools/excel_mal.py, kjør python3 tools/excel.py og python3 tools/excel_check.py.
 3. Øk versjonsnummeret (?v=) i index.html hvis JS eller CSS endres, oppdater tools/e2e.js og kjør check.js 3000, verify.js 1000 og e2e.js før du rapporterer.
 
 Commit, push og merge når alt er grønt.

@@ -1020,7 +1020,7 @@ print(json.dumps(dict(names=names, mals=mals, links=len(links), dead=dead, formu
           const a = await q.evaluate(() => { const l = document.querySelector('#why a'); return { good: !!document.querySelector('#why .callout.good'), right: document.querySelectorAll('.choice.right').length, wrong: document.querySelectorAll('.choice.wrong').length, marks: document.querySelectorAll('#kjq mark').length, why: document.querySelector('#why').textContent,
             link: l ? l.getAttribute('href') + '|' + l.target : '', over: document.documentElement.scrollWidth > innerWidth + 1, dis: [...document.querySelectorAll('.choice')].every((x) => x.disabled) }; });
           if (!a.marks || !/Ordene som avslører det, er markert i teksten\./.test(a.why)) bad.mark.push(id); if (a.over) bad.over.push(id + ' etter');
-          if (!a.good || a.right !== 1 || a.wrong || !a.dis || !/Slik kjenner du den igjen: \p{Lu}/u.test(a.why) || !/Slik (starter du|gjør du det):/.test(a.why) || !/I eksamensboka: «Mal /.test(a.why) || !/Fjernet fra repetisjonen/.test(a.why) || a.link !== `#/eksamen/${id.slice(2, 6)}|_blank`) bad.why.push(id);
+          if (!a.good || a.right !== 1 || a.wrong || !a.dis || !/Slik kjenner du den igjen: \p{Lu}/u.test(a.why) || !/Slik (starter du|gjør du det):/.test(a.why) || !/I eksamensboka: «Mal /.test(a.why) || !/Fjernet fra repetisjonen/.test(a.why) || a.link !== `#/eksamen/${id.slice(2, 6)}/${id.slice(7)}|_blank`) bad.why.push(id);
           await q.click('#nx'); await q.waitForTimeout(15); }
         last = (await q.textContent('h1')) + ' · ' + (await q.textContent('#kjsum')); }
       ok(!bad.opts.length, `bølge 29: alle ${ids.length} spørsmål har fire ulike svar, ett riktig, og feilsvarene er de som er merket som feil (${bad.opts.join(', ')})`);
@@ -1100,6 +1100,77 @@ print(json.dumps(dict(names=names, mals=mals, links=len(links), dead=dead, formu
       await go(q, 'kjenn/blandet'); ok(/Spørsmålene ble ikke lastet/.test(await q.textContent('.empty h2')) && (await q.locator('#reload').count()) === 1, 'bølge 29: siden forklarer at spørsmålene mangler, og tilbyr å laste på nytt');
       ok(Object.keys((await state(q)).miss).join() === 't:2025-1', 'bølge 29: repetisjonen blir ikke slettet når datafilen mangler');
       await q.context().close(); }
+  }
+  // 39) Bølge 30: lenker rett til oppgaven i eksamenssettet, to feilsvar i «Kjenn igjen oppgaven» som kunne forsvares, oppgavetekst som må være synlig, og eksamensboka uten feilverdier
+  { const KEY = 'okad221:v1';
+    const seed = (q, ids) => q.evaluate(([k, b]) => { const st = JSON.parse(localStorage.getItem(k)); st.kj.miss = {}; b.forEach((id, j) => { st.kj.miss[id] = { t: 1000 + j, n: 1 }; }); localStorage.setItem(k, JSON.stringify(st)); }, [KEY, ids]);
+    // Hvor målet står etter at siden er tegnet: under topplinjen, i øvre halvdel av skjermen, med fokus og strek i margen
+    const at = (q, id) => q.evaluate((id) => { const el = document.getElementById(id), tb = document.querySelector('.topbar').getBoundingClientRect(), r = el ? el.getBoundingClientRect() : null, fixed = getComputedStyle(document.querySelector('.topbar')).position !== 'static';
+      return { found: !!el, here: [...document.querySelectorAll('.here')].map((x) => x.id).join(), top: r ? Math.round(r.top) : -1, under: r ? r.top >= (fixed ? tb.bottom : 0) - 1 : false, upper: r ? r.top < innerHeight / 2 : false, focus: document.activeElement.id,
+        open: el ? el.querySelectorAll('details[open]').length : -1, miss: !!document.querySelector('#exmiss'), y: Math.round(scrollY), line: el ? parseFloat(getComputedStyle(el.matches('section') ? el.querySelector('h2') : el).borderLeftWidth) : 0 }; }, id);
+    for (const w of [320, 390, 1200]) { const q = await mk({ w, h: 700 });
+      await go(q, 'eksamen/2023/4c'); let a = await at(q, 'opg-4c');
+      ok(a.found && a.here === 'opg-4c' && a.under && a.upper && a.y > 500, `bølge 30 ${w}px: lenken til 2023 oppgave 4c viser deloppgaven øverst på skjermen, under topplinjen (topp ${a.top}, rullet ${a.y})`);
+      ok(a.focus === 'opg-4c' && a.line >= 3 && a.open === 0 && !a.miss, `bølge 30 ${w}px: deloppgaven har fokus og strek i margen, og fasiten er fortsatt lukket`);
+      ok(!(await overflow(q)), `bølge 30 ${w}px: ingen sidelengs rulling med merket deloppgave`);
+      await go(q, 'eksamen/2023/1a'); a = await at(q, 'opg-1a'); ok(a.here === 'opg-1a' && a.under && a.upper && a.focus === 'opg-1a', `bølge 30 ${w}px: ny lenke i samme sett flytter merket og fokus (${a.here})`);
+      await go(q, 'eksamen/2023/4'); a = await at(q, 'opg-4'); ok(a.here === 'opg-4' && a.under && a.upper && a.focus === 'opg-4' && a.line >= 3, `bølge 30 ${w}px: lenken til en hel oppgave viser oppgaven (topp ${a.top})`);
+      await go(q, 'eksamen/2023/9z'); a = await at(q, 'opg-1'); ok(a.miss && a.here === '' && a.y === 0 && /«9z»/.test(await q.textContent('#exmiss')) && (await q.locator('section[id^="opg-"]').count()) === 4, `bølge 30 ${w}px: lenke til en oppgave som ikke finnes, sier fra og viser hele settet`);
+      await go(q, 'eksamen/2023/4x'); a = await at(q, 'opg-4'); ok(a.miss && a.here === '', `bølge 30 ${w}px: ukjent deloppgave i en oppgave som finnes, sier også fra`);
+      await go(q, 'eksamen/2023'); a = await at(q, 'opg-1'); ok(!a.miss && a.here === '' && a.y === 0, `bølge 30 ${w}px: settet uten oppgave i lenken vises fra toppen som før`);
+      await q.context().close(); }
+    { const q = await mk({ w: 390, h: 700 }); await go(q, 'kjenn');
+      // Hver lenke quizen kan lage, peker på en oppgave eller deloppgave som finnes på eksamenssiden, og id-ene er unike
+      const ids = await q.evaluate(() => Object.keys(OKAD.kjenn.oppgaver).concat(Object.keys(OKAD.kjenn.deler)));
+      const dead = [];
+      for (const y of [...new Set(ids.map((k) => k.slice(0, 4)))]) { await go(q, 'eksamen/' + y);
+        const have = await q.evaluate(() => [...document.querySelectorAll('[id^="opg-"]')].map((x) => x.id)); if (new Set(have).size !== have.length) dead.push(y + ' like id-er');
+        ids.filter((k) => k.startsWith(y)).forEach((k) => { if (!have.includes('opg-' + k.slice(5))) dead.push(k); }); }
+      ok(ids.length === 158 && !dead.length, `bølge 30: alle ${ids.length} lenker fra «Kjenn igjen oppgaven» treffer en oppgave eller deloppgave i settet (${dead.join(', ')})`);
+      // Lenken i forklaringen åpner en ny fane på riktig deloppgave, og runden står urørt
+      await seed(q, ['d:2022-2d', 't:2020-2']); await q.reload(); await go(q, 'kjenn/repeter');
+      await q.click('.choice[data-o="restgjeld"]');
+      const [pop] = await Promise.all([q.context().waitForEvent('page'), q.click('#why a[target=_blank]')]); await pop.waitForTimeout(400);
+      const pa = await at(pop, 'opg-2d'); ok(/#\/eksamen\/2022\/2d$/.test(pop.url()) && pa.here === 'opg-2d' && pa.under && pa.upper, `bølge 30: lenken i forklaringen åpner eksamen 2022 på oppgave 2d i ny fane (topp ${pa.top})`);
+      await pop.close(); ok(/Spørsmål 1 av 2/.test(await q.textContent('#kjhead')) && (await q.locator('#nx').count()) === 1, 'bølge 30: runden står urørt i den første fanen');
+      await q.click('#nx'); await q.click('.choice[data-o="ett"]'); ok((await q.getAttribute('#why a[target=_blank]', 'href')) === '#/eksamen/2020/2', 'bølge 30: en hel oppgave lenker til oppgaven, ikke til toppen av settet');
+      await q.click('#nx'); const rl = await q.evaluate(() => [...document.querySelectorAll('.keypoints li a')].map((x) => x.getAttribute('href')).join());
+      ok(rl === '#/eksamen/2020/2', `bølge 30: resultatsiden lenker til oppgaven som kommer igjen (${rl})`);
+      await q.click('.keypoints li a'); await q.waitForTimeout(300); const ra = await at(q, 'opg-2'); ok(ra.here === 'opg-2' && ra.under && ra.upper, 'bølge 30: lenken på resultatsiden viser oppgaven');
+      // Oppgaveteksten står åpen når delspørsmålet ikke kan avgjøres uten den (2019 oppgave 3c: beta og markedets standardavvik står bare der). Andre lange tekster er lukket.
+      await seed(q, ['d:2019-3c', 'd:2025-5a']); await q.reload(); await go(q, 'kjenn/repeter');
+      const c1 = await q.evaluate(() => { const d = document.querySelector('#kjctx'); return { open: d.open, len: d.textContent.length, txt: /aksjebeta/i.test(d.textContent) && /markedsporteføljens standardavvik/i.test(d.textContent), vis: OKAD.kjenn.grep['kov-beta'].vis === true }; });
+      ok(c1.open && c1.len > 1000 && c1.txt && c1.vis && !(await overflow(q)), `bølge 30: oppgaveteksten til 2019 oppgave 3c står åpen før svaret (${c1.len} tegn)`);
+      await q.click('.choice[data-o="kov-beta"]'); ok((await q.locator('#kjctx mark').count()) >= 2, 'bølge 30: beta og markedets standardavvik markeres i oppgaveteksten etter svaret');
+      await q.click('#nx'); const c2 = await q.evaluate(() => { const d = document.querySelector('#kjctx'); return { open: d.open, len: d.textContent.length }; });
+      ok(!c2.open && c2.len > 1000, `bølge 30: en lang oppgavetekst som ikke trengs for å svare, er fortsatt lukket (2025 oppgave 5a, ${c2.len} tegn)`);
+      // De to feilsvarene som kunne forsvares
+      const kk = await q.evaluate(() => { const K = OKAD.kjenn.grep; return { lik: K.kassekreditt.lik.join(), gamle: Object.keys(K).filter((g) => (K[g].lik || []).includes('x-gebyr-prosent')).join(), ramme: K['x-kk-ramme'].gjor, avskr: K['x-skatt-avskr'].gjor,
+        bruk: Object.keys(K).filter((g) => (K[g].lik || []).includes('x-skatt-avskr')).join() }; });
+      ok(!/x-gebyr-prosent/.test(kk.lik) && /x-kk-ramme/.test(kk.lik) && kk.gamle === 'eff-rente' && /hele kredittrammen/.test(kk.ramme), `bølge 30: kassekreditt har ikke lenger «gebyrene i prosent av lånet» som feilsvar (${kk.lik})`);
+      ok(/årsresultatet etter skatt/.test(kk.avskr) && !/kontantstrømmen/.test(kk.avskr) && kk.bruk === 'nv-skatt', `bølge 30: feilsvaret om avskrivninger beskriver årsresultatet, ikke en gyldig skatteberegning («${kk.avskr}»)`);
+      let seen = false;
+      for (let k = 0; k < 12 && !seen; k++) { await seed(q, ['d:2019-2d']); await q.reload(); await go(q, 'kjenn/repeter'); seen = (await q.locator('.choice[data-o="x-kk-ramme"]').count()) === 1; }
+      if (seen) await q.click('.choice[data-o="x-kk-ramme"]');
+      const kw = seen ? await q.textContent('#kjvalgt') : ''; ok(seen && /hele kredittrammen/.test(kw) && /trukket beløp/.test(kw) && !(await overflow(q)), 'bølge 30: det nye feilsvaret for kassekreditt forklarer hvorfor det er feil');
+      await q.context().close(); }
+    // Eksamensboka: advarslene finnes som formler, ingen av dem vises i filen som lastes ned, og Start forklarer rød tekst og tomme svar
+    { const root = require('path').join(__dirname, '..');
+      const x = JSON.parse(require('child_process').execFileSync('python3', ['-c', `
+import json, openpyxl
+f = 'excel/OKAD221_eksamen.xlsx'
+wb = openpyxl.load_workbook(f); vals = openpyxl.load_workbook(f, data_only=True)
+red = [(ws.title, c.coordinate) for ws in wb.worksheets if ws.title.startswith('Mal ') for row in ws.iter_rows() for c in row if c.data_type == 'f' and c.font and c.font.color is not None and str(c.font.color.rgb).endswith('C00000')]
+shown = [t + ' ' + a for t, a in red if vals[t][a].value]
+start = ' '.join(str(c.value) for row in wb['Start'].iter_rows() for c in row if c.value)
+guard = {t: sum(1 for row in wb[t].iter_rows() for c in row if c.data_type == 'f' and 'IFERROR' in str(c.value)) for t in ['Mal WACC og skatt', 'Mal Lån', 'Mal Levetid', 'Mal Rente']}
+print(json.dumps(dict(red=len(red), tabs=sorted({t for t, a in red}), shown=shown, start=['rød tekst' in start, 'høyst 10 år' in start, 'Et tomt svar' in start], guard=guard, concl=str(wb['Mal WACC og skatt']['C53'].value))))`], { cwd: root, encoding: 'utf8' }));
+      ok(x.red === 10 && x.tabs.join() === 'Mal Lån,Mal Obligasjon,Mal Portefølje,Mal Prosjekt,Mal WACC og skatt' && x.shown.length === 0, `bølge 30: boka har ${x.red} advarsler i ${x.tabs.length} maler, og ingen av dem vises med eksempeltallene (${x.shown.join(', ')})`);
+      ok(x.start.every(Boolean), 'bølge 30: Start forklarer rød tekst, grensen på 10 år og hva et tomt svar betyr');
+      ok(x.guard['Mal WACC og skatt'] >= 3 && x.guard['Mal Lån'] >= 12 && x.guard['Mal Levetid'] >= 3 && x.guard['Mal Rente'] >= 5 && !/>=0/.test(x.concl), `bølge 30: formlene som ga feilverdi i tomme faner, er sikret (${JSON.stringify(x.guard)})`);
+      const chk = require('child_process').spawnSync('python3', ['tools/excel_check.py'], { cwd: root, encoding: 'utf8' }), lastLine = (chk.stdout || '').trim().split('\n').pop();
+      ok(chk.status === 0 && /^32 eksempler i 7 malfaner, \d+ kontrolltall, 7 tomme faner og 7 tilfeller utenfor grensene, \d+ advarsler kontrollert, 0 avvik$/.test(lastLine), `bølge 30: tomme faner gir ingen feilverdier, og inndata utenfor grensene gir advarsel (${lastLine})`);
+    }
   }
   // Skjermbilder
   const s = await mk(); for (const [nm, h, full] of [['hjem', '', true], ['oving', 'oving', false], ['analyse', 'analyse', true], ['tema', 'tema/8', false], ['task', 'oving/k8-nv-etter-skatt-komplett/42', false]]) { await go(s, h); await s.screenshot({ path: `${out}/${nm}.png`, fullPage: full }); }
