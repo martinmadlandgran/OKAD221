@@ -48,6 +48,7 @@ Arbeidet gjøres i bølger. Etter hver bølge rapporterer Claude i dette formate
 | 26 | Nyeste eksamen først i Excel, og nedlasting av Excel-filene fra siden | Ferdig |
 | 27 | Kapittelmerke i Excel, pensum per deloppgave på siden, Øv-meny i prognosen, Kalkulatorer i menyen | Ferdig |
 | 28 | Eksamensboka: Excel-fil med sju maler som regner, formelark og fasit, kontrollert mot 30 oppgaver | Ferdig |
+| 29 | «Kjenn igjen oppgaven»: quiz med ordrett eksamenstekst, oppgavetype for hele oppgaver og grep for delspørsmål | Ferdig |
 
 ## Bølge 4: faglig kvalitetssikring (ferdig)
 
@@ -742,7 +743,48 @@ Kontroller i `e2e.js` (28 nye):
 
 Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål med unike id-er), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `python3 tools/excel_check.py` OK (30 eksempler, 255 kontrolltall, 0 avvik), `tools/e2e.js` 827 bestått.
 
+## Bølge 29: «Kjenn igjen oppgaven» (ferdig)
+
+Ønske fra eier: en quiz for å kjenne igjen de forskjellige oppgavetypene, basert bare på den informasjonen man får på eksamen.
+
+Hva quizen er:
+
+- En egen quiz på `#/kjenn`, under Quiz i menyen. Den viser eksamenstekst ordrett, uten oppgavetittel, kapittel, pensumlinje eller redaksjonelle merknader, og uten oppgavenummer og vekt.
+- **Hele oppgaver (36):** innledningen til en eksamensoppgave uten delspørsmålene. Spørsmålet er «Hvilken oppgavetype er dette?», med fire av sju typer: ett prosjekt før skatt, to alternativer, WACC og nåverdi etter skatt, obligasjoner, lån, aksjer og portefølje, økonomisk levetid. De to typene som oftest forveksles med den riktige, er alltid blant svarene.
+- **Delspørsmål (122):** ett delspørsmål slik det er formulert, med oppgaveteksten det hører til i en nedtrekksboks over. Spørsmålet er «Hva ber delspørsmålet deg om å gjøre?». Svarene er fremgangsmåter, for eksempel «Finn internrenten av differansen mellom de to kontantstrømmene». Det er 48 slike grep, og 32 vanlige feilgrep som bare er svaralternativer, for eksempel «Velg alternativet med høyest internrente».
+- **Etter svaret:** ordene som avslører svaret, markeres med gul tusj i teksten. Forklaringen sier hvordan typen eller grepet kjennes igjen, hvordan du starter eller gjør det, hvilken fane og del i eksamensboka som passer, og hvilket eksamenssett teksten er hentet fra (åpnes i ny fane, så runden ikke går tapt). Ved feil svar står det også hva det valgte svaret passer til, eller hvorfor det alltid er feil.
+- **Runder:** ti spørsmål. Blandet runde har tre hele oppgaver av ulik type og sju delspørsmål. Rundene med bare hele oppgaver eller bare delspørsmål har høyst to av samme type eller grep. Feil svar kommer igjen i de neste rundene, høyst fem per runde, til de er besvart riktig, og kan repeteres for seg.
+- **Kjennetegnene samlet:** startsiden har en oppslagsdel per oppgavetype: hva typen kjennes på, hvordan du starter, hvilken mal, og for hvert grep «Når oppgaven …» med fremgangsmåten.
+- Lenker inn: fra Quiz, forsiden («Slå opp»), Tidligere eksamener og repetisjonslisten.
+- 21 av de 143 delspørsmålene er ikke med: de som spør om flere ting på én gang (for eksempel 2021 1a), de som bare gir mening sammen med et annet delspørsmål (2018 3c), 2023 2f der løsningsforslaget motsier seg selv, og noen som er nesten ordrett like et annet spørsmål («Beregn WACC», «Beregn nåverdi etter skatt») eller ikke passer rent i ett grep. 2019 2, 2017 1 og 2025 3 har ingen felles innledning og er bare med som delspørsmål. 2016 2 passer i to typer og er bare med som delspørsmål.
+
+Hvordan den er bygget:
+
+- `js/data/kjenn.js` har merkingen: `typer`, `oppgaver` (oppgave → type), `grep` og `deler` (delspørsmål → grep). Tekstene hentes fra eksamensdataene, så quizen viser alltid det samme som eksamenssidene.
+- Fremdriften ligger i `kj` i den lagrede tilstanden (antall svar og riktige for hver del, og repetisjonslisten). Den er med når fremdriften flyttes mellom enheter, slås sammen idempotent, og renses ved innlesing.
+- Når noe går galt: mangler datafilen, vises ingen lenker til quizen, og siden forklarer at spørsmålene ikke ble lastet og tilbyr å laste på nytt. Lagret repetisjon slettes ikke da. Ugyldig lagret fremdrift ryddes. Ukjent runde i adressen gir en forklaring og en vei tilbake. Et signalord som ikke kan tolkes av nettleseren, gir bare manglende markering.
+- Versjonsnummeret er økt til `?v=30`.
+
+Kontroll i `check.js`: merkingen peker på oppgaver, delspørsmål, typer og grep som finnes. Hver hel oppgave har minst to signalord for typen sin i teksten, og hvert delspørsmål minst ett. Hvert grep har minst tre gyldige feilsvar, og hvert feilgrep har en forklaring og er i bruk.
+
+Kontroller i `e2e.js` (51 nye):
+
+- Startsiden i 320 og 1200 px: blandet runde, de to delene med antall, kjennetegnene per type, hvert grep i oversikten, ingen sidelengs rulling med alt åpent, riktig menypunkt markert, lenker fra Quiz, forsiden og Tidligere eksamener, og ukjent runde.
+- Alle 158 spørsmålene ett for ett i 320 px: fire ulike svar med ett riktig, feilsvarene er de som er merket, ingen tittel, kapittel eller merknad i teksten, riktig spørsmålstekst, signalord markert, forklaring med kjennetegn, fremgangsmåte, mal og lenke, og ingen sidelengs rulling før eller etter svar.
+- Feil svar på 50 spørsmål (ett per grep og to hele oppgaver): forklaringen siterer det valgte svaret og sier hva det passer til eller hvorfor det er feil, telleren øker, og spørsmålet blir stående i repetisjonen.
+- Resultatsiden, startsiden, forsiden og repetisjonslisten viser det som venter.
+- Flytting: forhåndsvisning, sammenslåing, samme fil to ganger, ukjente spørsmål og ugyldige tall i filen.
+- Ødelagt lagring ryddes.
+- Rundene: tre pluss sju i blandet runde, høyst to av samme type eller grep, høyst fem repetisjoner.
+- Tastatur: Enter på et svar og videre, med fokus øverst i neste spørsmål.
+- Kontrast på markeringen i mørkt tema.
+- Uten datafilen: ingen lenker, forklaring på siden, repetisjonen blir stående.
+
+Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål, gyldig merking av 36 hele oppgaver og 122 delspørsmål), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `tools/e2e.js` 878 bestått.
+
 ## Åpne punkter
+
+- Svaralternativene i «Kjenn igjen oppgaven» er skrevet og merket av Claude ut fra oppgavetekstene og løsningsforslagene. At hvert feilsvar faktisk er feil for hvert delspørsmål, er lest gjennom, men ikke kontrollert av en fagperson. Finner eier et spørsmål der to svar kan forsvares, tas feilsvaret ut av `lik` for det grepet.
 
 - Eksamensboka er bare regnet ut og kontrollert i LibreOffice. Den er ikke åpnet i Excel. Det må eier teste: at boka åpnes uten advarsel om reparasjon, at tallene i malene er de samme som i linjen øverst, og at Målsøking virker.
 - Om egne Excel-filer er tillatt på eksamen, er ikke kjent. Eier må sjekke eksamensinformasjonen.
@@ -758,16 +800,16 @@ Avgjort av eier etter bølge 6: de fire nye typene holdes utenfor prøveeksamene
 
 ## Neste bølge (forslag)
 
-Eksamensboka er ny og bare prøvd i LibreOffice. Neste bølge bør bygge på det eier finner når boka brukes i Excel på et par gamle eksamenssett: en mal som mangler en del, en tekst som er uklar, eller en oppgavetype som ikke passer i noen mal. Meldingen under er laget for funn. Erstatt «<funn>» med selve funnet, ellers spør Claude hva bølgen skal inneholde.
+«Kjenn igjen oppgaven» bygger bare på de ti eksamenssettene. To utvidelser ligger nær: spørsmål laget av oppgavegeneratorene, så typene som ikke har vært gitt (opsjoner, leasing, factoring, kredittpolitikk) også kan øves, og «feller i teksten», der man skal peke ut opplysningene som ikke skal med i kontantstrømmen. Meldingen under er laget for funn. Bytt punkt 1 med en av utvidelsene for mer innhold. Erstatt «<funn>» med selve funnet, ellers spør Claude hva bølgen skal inneholde.
 
 ## Melding for neste bølge (kopier inn i ny chat)
 
 ```text
-Kjør bølge 29 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
+Kjør bølge 30 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
 
-Innhold i bølge 29:
-1. Rett det jeg har funnet i bruk av eksamensboka eller siden (fane eller side, hva jeg gjorde og hva som skjedde): <funn>.
-2. Endres malene: legg til et eksempel i CASES i tools/excel_mal.py, kjør python3 tools/excel.py og python3 tools/excel_check.py.
+Innhold i bølge 30:
+1. Rett det jeg har funnet i bruk av «Kjenn igjen oppgaven», eksamensboka eller siden (side eller fane, hva jeg gjorde og hva som skjedde): <funn>.
+2. Endres merkingen i js/data/kjenn.js: kjør node tools/check.js 3000. Endres malene: legg til et eksempel i CASES i tools/excel_mal.py, kjør python3 tools/excel.py og python3 tools/excel_check.py.
 3. Øk versjonsnummeret (?v=) i index.html hvis JS eller CSS endres, oppdater tools/e2e.js og kjør check.js 3000, verify.js 1000 og e2e.js før du rapporterer.
 
 Commit, push og merge når alt er grønt.
