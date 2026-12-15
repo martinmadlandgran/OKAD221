@@ -98,7 +98,8 @@
 
   // ---------- Lagring (med tydelig beskjed hvis den ikke virker) ----------
   const KEY = 'okad221:v1';
-  const blank = () => ({ gen: {}, exam: {}, quiz: {}, qmiss: {}, mock: null, mockLog: [], examDate: '' });
+  const kjBlank = () => ({ t: { n: 0, ok: 0 }, d: { n: 0, ok: 0 }, miss: {} });
+  const blank = () => ({ gen: {}, exam: {}, quiz: {}, qmiss: {}, kj: kjBlank(), mock: null, mockLog: [], examDate: '' });
   let S = blank(), storageOk = true;
   const notice = (msg) => { const el = $('#notice'); el.hidden = !msg; el.textContent = msg || ''; };
   try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -154,6 +155,26 @@
   const MAXSEED = 2147483647;
   const isInt = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
   const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  // ---------- Kjenn igjen oppgaven: ordrett eksamenstekst → oppgavetype (hele oppgaven) eller grep (delspørsmål) ----------
+  // Spørsmålene lages av eksamensdataene og merkingen i js/data/kjenn.js. id er 't:2025-1' (hel oppgave) eller 'd:2025-1a' (delspørsmål).
+  // S.kj = { t: { n, ok }, d: { n, ok }, miss: { id: { t: sist feil (ms), n: antall feil } } }
+  const KJ = O.kjenn, kjItems = [], kjById = {};
+  if (KJ) {
+    const at = (k) => { const m = /^(\d{4})-(\d+)([a-z]?)$/.exec(k), e = m && O.exams.find((x) => String(x.id) === m[1]), t = e && e.tasks.find((x) => String(x.nr) === m[2]), p = t && m[3] ? t.parts.find((x) => x.label === m[3]) : null; return t && (!m[3] || p) ? { e, t, p } : null; };
+    Object.keys(KJ.oppgaver).forEach((k) => { const f = at(k), T = KJ.typer[KJ.oppgaver[k]]; if (f && T && T.sig) kjItems.push({ id: 't:' + k, kind: 't', e: f.e, t: f.t, key: KJ.oppgaver[k] }); });
+    Object.keys(KJ.deler).forEach((k) => { const f = at(k), G = KJ.grep[KJ.deler[k]]; if (f && f.p && G && G.lik) kjItems.push({ id: 'd:' + k, kind: 'd', e: f.e, t: f.t, p: f.p, key: KJ.deler[k] }); });
+    kjItems.forEach((x) => { kjById[x.id] = x; });
+  }
+  /** Renser lagrede svar fra «Kjenn igjen oppgaven». Spørsmål som ikke finnes lenger, tas ut av repetisjonen. */
+  const kjClean = (x) => {
+    const out = kjBlank(); if (!isObj(x)) return out;
+    ['t', 'd'].forEach((k) => { const v = x[k]; if (isObj(v) && isInt(v.n, 0, 1e7) && isInt(v.ok, 0, 1e7)) out[k] = { n: v.n, ok: Math.min(v.ok, v.n) }; });
+    if (isObj(x.miss)) Object.keys(x.miss).slice(0, QMISSMAX).forEach((k) => { const v = x.miss[k]; if ((!KJ || kjById[k]) && /^[td]:\d{4}-\d{1,2}[a-z]?$/.test(k) && isObj(v) && Number.isFinite(v.t) && v.t > 0 && isInt(v.n, 1, 1e6)) out.miss[k] = { t: v.t, n: v.n }; });
+    return out;
+  };
+  S.kj = kjClean(S.kj);
+  /** Spørsmål som venter på repetisjon, eldste feil først. kind: 't', 'd' eller '' for begge. */
+  const kjDue = (kind) => kjItems.filter((x) => S.kj.miss[x.id] && (!kind || x.kind === kind)).sort((a, b) => S.kj.miss[a.id].t - S.kj.miss[b.id].t);
   const exportText = () => JSON.stringify({ app: 'okad221', format: 1, exported: new Date().toISOString(), data: S });
   /** Leser og renser en fremdriftsfil. Kaster Error med en forklaring brukeren kan handle på. */
   function readProgress(text) {
@@ -164,7 +185,7 @@
     if (o.app !== undefined && o.app !== 'okad221') throw new Error('Filen er fra et annet program, ikke fra ØKAD 221-siden.');
     if (o.app === 'okad221' && o.format !== 1) throw new Error(typeof o.format === 'number' && o.format > 1 ? 'Filen er laget med en nyere versjon av siden. Last siden på nytt og prøv igjen.' : 'Filen mangler versjonsnummer og kan ikke leses.');
     const d = o.app === 'okad221' ? o.data : o;
-    if (!isObj(d) || !['gen', 'exam', 'quiz', 'qmiss', 'mockLog'].some((k) => k in d)) throw new Error('Filen inneholder ingen fremdrift fra ØKAD 221-siden.');
+    if (!isObj(d) || !['gen', 'exam', 'quiz', 'qmiss', 'kj', 'mockLog'].some((k) => k in d)) throw new Error('Filen inneholder ingen fremdrift fra ØKAD 221-siden.');
     const out = blank(), warn = [];
     let unknown = 0;
     if (isObj(d.gen)) Object.keys(d.gen).forEach((id) => {
@@ -189,6 +210,11 @@
       });
       if (qu) warn.push(`${qu} ${qu === 1 ? 'quizspørsmål' : 'quizspørsmål'} å repetere finnes ikke på denne versjonen av siden og ble hoppet over.`);
     }
+    if (isObj(d.kj)) {
+      out.kj = kjClean(d.kj);
+      const ku = isObj(d.kj.miss) ? Object.keys(d.kj.miss).length - Object.keys(out.kj.miss).length : 0;
+      if (ku > 0) warn.push(`${ku} spørsmål å repetere i «Kjenn igjen oppgaven» finnes ikke på denne versjonen av siden og ble hoppet over.`);
+    }
     if (Array.isArray(d.mockLog)) out.mockLog = d.mockLog.slice(-500).filter((x) => isObj(x) && typeof x.date === 'string' && /^[0-9./\- ]{1,20}$/.test(x.date) && isInt(x.score, 0, 100) && isInt(x.min, 0, 1e6))
       .map((x) => Object.assign({ date: x.date, score: x.score, min: x.min }, Number.isFinite(x.t) ? { t: x.t } : {}, x.paper === true ? { paper: true } : {}));
     if (typeof d.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.examDate)) out.examDate = d.examDate;
@@ -204,8 +230,9 @@
     tried: U.sum(Object.values(st.gen).map((g) => g.tried)), types: Object.values(st.gen).filter((g) => g.tried > 0).length,
     exam: Object.values(st.exam).filter(Boolean).length, quiz: U.sum(Object.values(st.quiz).map((q) => q.n)), mocks: (st.mockLog || []).length, open: !!st.mock,
     review: U.sum(Object.values(st.gen).map((g) => (g.miss ? g.miss.length : 0))), qreview: Object.keys(st.qmiss || {}).length,
+    kj: st.kj ? st.kj.t.n + st.kj.d.n : 0, kjreview: st.kj ? Object.keys(st.kj.miss).length : 0,
   });
-  const isEmptyProgress = (st) => { const x = progressSummary(st); return !x.tried && !x.exam && !x.quiz && !x.qreview && !x.mocks && !x.open && !st.examDate; };
+  const isEmptyProgress = (st) => { const x = progressSummary(st); return !x.tried && !x.exam && !x.quiz && !x.qreview && !x.kj && !x.kjreview && !x.mocks && !x.open && !st.examDate; };
   /** Slår sammen to tilstander. Idempotent: samme fil to ganger gir samme resultat. */
   function mergeProgress(a, b) {
     const out = blank();
@@ -227,6 +254,10 @@
     // Quizrepetisjon: et spørsmål som venter på én av enhetene, venter etterpå (siste feil og flest feil beholdes).
     const qa = a.qmiss || {}, qb = b.qmiss || {};
     new Set(Object.keys(qa).concat(Object.keys(qb))).forEach((k) => { const x = qa[k], y = qb[k]; out.qmiss[k] = !x ? { t: y.t, n: y.n } : !y ? { t: x.t, n: x.n } : { t: Math.max(x.t, y.t), n: Math.max(x.n, y.n) }; });
+    // Kjenn igjen oppgaven: tallene fra enheten med flest svar, og et spørsmål som venter på én av enhetene, venter etterpå.
+    const ka = a.kj || kjBlank(), kb = b.kj || kjBlank();
+    ['t', 'd'].forEach((k) => { const x = ka[k], y = kb[k], best = y.n > x.n || (y.n === x.n && y.ok > x.ok) ? y : x; out.kj[k] = { n: best.n, ok: best.ok }; });
+    new Set(Object.keys(ka.miss).concat(Object.keys(kb.miss))).forEach((k) => { const x = ka.miss[k], y = kb.miss[k]; out.kj.miss[k] = !x ? { t: y.t, n: y.n } : !y ? { t: x.t, n: x.n } : { t: Math.max(x.t, y.t), n: Math.max(x.n, y.n) }; });
     const key = (x) => [x.t || '', x.date, x.score, x.min].join('|'), seen = new Set((a.mockLog || []).map(key));
     out.mockLog = (a.mockLog || []).concat((b.mockLog || []).filter((x) => !seen.has(key(x))));
     if (out.mockLog.every((x) => x.t)) out.mockLog.sort((x, y) => x.t - y.t);
@@ -329,6 +360,7 @@
           <li><a class="rowlink" href="#/tema"><span class="rl-title">Teori per kapittel</span><span class="rl-sub">Begreper, fremgangsmåter, eksempler og typiske feil.</span></a></li>
           <li><a class="rowlink" href="#/formler"><span class="rl-title">Formelsamling</span><span class="rl-sub">Søkbar, ${U.sum(O.theory.map((t) => t.formulas.length))} formler.</span></a></li>
           <li><a class="rowlink" href="#/quiz"><span class="rl-title">Quiz</span><span class="rl-sub">${O.quiz.length} flervalgsspørsmål om begreper og feller.</span>${quizDue('alle').length ? `<span class="rl-meta"><b>${quizDue('alle').length}</b> å repetere</span>` : ''}</a></li>
+          ${kjItems.length ? `<li><a class="rowlink" href="#/kjenn"><span class="rl-title">Kjenn igjen oppgaven</span><span class="rl-sub">Ordrett eksamenstekst uten hint: hvilken oppgavetype er det, og hva ber delspørsmålet om?</span>${kjDue('').length ? `<span class="rl-meta"><b>${kjDue('').length}</b> å repetere</span>` : ''}</a></li>` : ''}
           <li><a class="rowlink" href="#/verktoy"><span class="rl-title">Kalkulatorer</span><span class="rl-sub">Kontroller NNV, lån, obligasjon og WACC.</span></a></li></ul></div>
       </div>
       <h2>Innstillinger</h2>
@@ -382,7 +414,7 @@
       const a = progressSummary(res.data), b = progressSummary(S), c = progressSummary(mergeProgress(S, res.data)), yn = (x) => (x ? 'ja' : 'nei');
       const notes = res.warn.concat(a.open && b.open ? ['Begge har en påbegynt prøveeksamen. Ved sammenslåing beholdes den på denne enheten.'] : []);
       box.innerHTML = `<div class="callout"><p><b>Fremdrift${res.when ? ' lagret ' + esc(res.when.toLocaleString('nb-NO', { dateStyle: 'short', timeStyle: 'short' })) : ''}${from}.</b> Sjekk tallene før du velger.</p>` +
-        table(['', 'Filen', 'Her nå', 'Sammen'], [['Deloppgaver besvart', n(a.tried), n(b.tried), n(c.tried)], ['Oppgavetyper prøvd', a.types, b.types, c.types], ['Eksamensdeler krysset av', a.exam, b.exam, c.exam], ['Quizsvar', n(a.quiz), n(b.quiz), n(c.quiz)], ['Quizspørsmål å repetere', a.qreview, b.qreview, c.qreview], ['Prøver levert', a.mocks, b.mocks, c.mocks], ['Oppgaver å repetere', a.review, b.review, c.review], ['Påbegynt prøve', yn(a.open), yn(b.open), yn(c.open)]], { cls: 'wrap' }) + '<p class="small muted" style="margin-top:0">«Sammen» viser hva du får med «Slå sammen».</p>' +
+        table(['', 'Filen', 'Her nå', 'Sammen'], [['Deloppgaver besvart', n(a.tried), n(b.tried), n(c.tried)], ['Oppgavetyper prøvd', a.types, b.types, c.types], ['Eksamensdeler krysset av', a.exam, b.exam, c.exam], ['Quizsvar', n(a.quiz), n(b.quiz), n(c.quiz)], ['Quizspørsmål å repetere', a.qreview, b.qreview, c.qreview], ['Svar i «Kjenn igjen oppgaven»', n(a.kj), n(b.kj), n(c.kj)], ['Kjenn igjen-spørsmål å repetere', a.kjreview, b.kjreview, c.kjreview], ['Prøver levert', a.mocks, b.mocks, c.mocks], ['Oppgaver å repetere', a.review, b.review, c.review], ['Påbegynt prøve', yn(a.open), yn(b.open), yn(c.open)]], { cls: 'wrap' }) + '<p class="small muted" style="margin-top:0">«Sammen» viser hva du får med «Slå sammen».</p>' +
         (notes.length ? '<ul class="small">' + notes.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>' : '') +
         `<p class="row"><button class="btn primary" type="button" id="impmerge">Slå sammen</button><button class="btn" type="button" id="impreplace">Erstatt det som er her</button><button class="btn link" type="button" id="impcancel">Avbryt</button></p>
         <p class="small muted">Slå sammen beholder det beste fra begge: for hver oppgavetype og hvert quizkapittel beholdes tallene fra enheten med flest forsøk, og avkryssinger og prøveresultater fra begge tas med. Samme fil to ganger endrer ingenting. Erstatt sletter det som er her nå.</p></div>`;
@@ -538,7 +570,8 @@
     const RV = reviewList(), tried = U.sum(Object.values(S.gen).map((g) => g.tried));
     const qd = quizDue('alle').length;
     const head = '<div class="crumbs"><a href="#/oving">Øv</a> › Repeter</div><h1>Repeter det du har bommet på</h1>' +
-      (qd ? `<p class="review-line" id="qline"><a href="#/quiz/repeter"><b>Repeter ${qd} quizspørsmål</b></a> du har svart feil på.</p>` : '');
+      (qd ? `<p class="review-line" id="qline"><a href="#/quiz/repeter"><b>Repeter ${qd} quizspørsmål</b></a> du har svart feil på.</p>` : '') +
+      (kjDue('').length ? `<p class="review-line" id="kjline"><a href="#/kjenn/repeter"><b>Repeter ${kjDue('').length} spørsmål</b></a> du har svart feil på i «Kjenn igjen oppgaven».</p>` : '');
     if (!RV.length) {
       view.innerHTML = head + `<div class="empty"><h2>${tried ? 'Ingenting å repetere' : 'Ingenting å repetere ennå'}</h2><p>${tried
         ? 'Alt du har svart på er enten riktig på første forsøk, eller løst på nytt uten feil. Oppgaver der du svarer feil eller åpner løsningen før du har svart, havner her.'
@@ -696,6 +729,7 @@
   routes.eksamener = () => {
     setTitle('Tidligere eksamener');
     view.innerHTML = '<h1>Tidligere eksamener</h1><p class="lead">Prøv selv først. Åpne deretter fasit og løsning, og kryss av det du fikk til.</p>' +
+      (kjItems.length ? '<p id="kjlink">Usikker på hva en oppgave spør etter? <a href="#/kjenn">Øv på å kjenne igjen oppgavetypene</a> ut fra teksten alene.</p>' : '') +
       (XL ? `<div class="callout" id="xl"><h4 style="margin-top:0">Alle oppgavene i Excel</h4><p>Alle ${O.exams.reduce((a, e) => a + e.tasks.length, 0)} eksamensoppgavene er ordnet etter kapittel i læreboka, med nyeste eksamen først og tabellene som tall i cellene. Kapitteloppgavene fra boka er også med. Fasiten ligger i en egen fil, så du ikke ser svarene mens du jobber.</p>${xlButtons()}<p class="small muted">Excel-filene passer best på PC. På mobil åpnes de i en app for regneark.</p></div>` + xlMal() : '') +
       '<ul class="rows">' +
       O.exams.map((e) => {
@@ -781,7 +815,9 @@
       view.innerHTML = '<h1>Quiz</h1><p class="lead">Ti flervalgsspørsmål per runde om begreper, relevante kontantstrømmer og typiske feller.</p>' +
         (due.length ? `<div class="callout warn" id="qdue"><p><b>${due.length} spørsmål du har svart feil på</b> kommer igjen i de neste rundene, høyst ${QREP} per runde, til du svarer riktig.</p><p><a class="btn" href="#/quiz/repeter">Repeter bare ${due.length === 1 ? 'dette' : 'disse'} (${due.length})</a></p></div>`
           : `<p class="small muted" style="max-width:68ch">${answered ? 'Ingen spørsmål venter på repetisjon. ' : ''}Svarer du feil, kommer spørsmålet igjen i senere runder til du svarer riktig.</p>`) +
-        '<p><a class="btn primary big" href="#/quiz/alle">Start blandet runde</a></p><h2>Eller velg kapittel</h2><ul class="rows">' +
+        '<p><a class="btn primary big" href="#/quiz/alle">Start blandet runde</a></p>' +
+        (kjItems.length ? `<ul class="rows" id="kjrow"><li><a class="rowlink" href="#/kjenn"><span class="rl-title">Kjenn igjen oppgaven</span><span class="rl-sub">En egen quiz med ordrett eksamenstekst uten hint: hvilken oppgavetype er det, og hva ber delspørsmålet om?</span><span class="rl-meta">${kjDue('').length ? `<b>${kjDue('').length}</b> å repetere · ` : ''}${kjItems.length} spørsmål</span></a></li></ul>` : '') +
+        '<h2>Eller velg kapittel</h2><ul class="rows">' +
         chs.map((c) => { const s = S.quiz[c], dn = quizDue(c).length; return `<li><a class="rowlink" href="#/quiz/${c}"><span class="rl-title">Kapittel ${c} · ${chTitle(c)}</span><span class="rl-meta">${s && s.n ? `<b>${Math.round(s.ok / s.n * 100)} %</b> riktig av ${s.n} · ` : ''}${dn ? `<b>${dn}</b> å repetere · ` : ''}${O.quiz.filter((q) => q.ch === c).length} spørsmål</span></a></li>`; }).join('') + '</ul>';
       return;
     }
@@ -832,6 +868,131 @@
         $('#nx').onclick = () => { i++; show(); }; $('#nx').focus();
       };
       if (i > 0) $('#qq').focus();
+    };
+    show();
+  };
+
+  // ---------- Kjenn igjen oppgaven ----------
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  /** Oppgaveteksten slik den står på eksamen: redaksjonelle merknader (grå, liten skrift) er tatt ut. */
+  const kjHtml = (h) => {
+    const d = document.createElement('div'); d.innerHTML = h || '';
+    d.querySelectorAll('.muted.small').forEach((x) => { const p = x.parentNode; x.remove(); if (p !== d && !p.textContent.trim()) p.remove(); });
+    return d.innerHTML.trim();
+  };
+  const kjPlain = (h) => { const d = document.createElement('div'); d.innerHTML = kjHtml(h); return d.textContent.replace(/\s+/g, ' ').trim(); };
+  /** Markerer signalordene i teksten med gul tusj. Et treff må begynne ved starten av et ord. Gir antall treff. */
+  const kjMark = (el, sigs) => {
+    if (!el || !sigs || !sigs.length) return 0;
+    let re; try { re = new RegExp(sigs.map((x) => '(?:' + x + ')').join('|'), 'giu'); } catch (e) { return 0; }
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ts = []; for (let t = w.nextNode(); t; t = w.nextNode()) ts.push(t);
+    let hits = 0;
+    ts.forEach((t) => {
+      const raw = t.data, s = raw.replace(/ /g, ' '), f = document.createDocumentFragment(); let last = 0, m; re.lastIndex = 0;
+      while ((m = re.exec(s))) {
+        if (!m[0] || (m.index > 0 && /\p{L}/u.test(s[m.index - 1]))) { re.lastIndex = m.index + 1; continue; }
+        f.append(raw.slice(last, m.index)); const k = document.createElement('mark'); k.textContent = raw.slice(m.index, m.index + m[0].length); f.append(k);
+        last = m.index + m[0].length; hits++;
+      }
+      if (last) { f.append(raw.slice(last)); t.replaceWith(f); }
+    });
+    return hits;
+  };
+  const kjSrc = (it) => `Eksamen ${it.e.year}, oppgave ${it.t.nr}${it.kind === 't' ? '' : it.p.label}`;
+  const kjStat = (k) => { const s = S.kj[k], dn = kjDue(k).length; return `${s.n ? `<b>${Math.round(s.ok / s.n * 100)} %</b> riktig av ${s.n} · ` : ''}${dn ? `<b>${dn}</b> å repetere · ` : ''}${kjItems.filter((x) => x.kind === k).length} spørsmål`; };
+  routes.kjenn = (mode) => {
+    setTitle('Kjenn igjen oppgaven');
+    if (!kjItems.length) {
+      view.innerHTML = '<div class="crumbs"><a href="#/quiz">Quiz</a> › Kjenn igjen oppgaven</div><h1>Kjenn igjen oppgaven</h1><div class="empty"><h2>Spørsmålene ble ikke lastet</h2><p>Nettleseren fikk ikke hentet filen med spørsmålene. Det skjer oftest rett etter en oppdatering, eller når en innholdsblokker stopper filen. Last siden på nytt.</p><p class="row"><button class="btn primary" type="button" id="reload">Last siden på nytt</button><a class="btn" href="#/quiz">Til quizen</a></p></div>';
+      $('#reload').onclick = () => location.reload(); return;
+    }
+    const MODES = { blandet: 'Blandet', oppgaver: 'Hele oppgaver', deler: 'Delspørsmål', repeter: 'Repeter' };
+    const nT = kjItems.filter((x) => x.kind === 't').length, nD = kjItems.length - nT, answered = S.kj.t.n + S.kj.d.n;
+    const tKeys = Object.keys(KJ.typer).filter((k) => KJ.typer[k].sig), gKeys = Object.keys(KJ.grep).filter((k) => KJ.grep[k].lik);
+    if (!mode) {
+      const due = kjDue(''), ys = years();
+      const group = (k) => { const T = KJ.typer[k], gs = gKeys.filter((g) => KJ.grep[g].g === k); return `<details><summary>${esc(T.navn)}</summary><div class="inner">` +
+        (T.naar ? `<p><b>Kjennes på:</b> ${esc(cap(T.naar))}.</p><p><b>Slik starter du:</b> ${esc(T.start)}</p>` : '') +
+        `<p class="small">I eksamensboka: ${esc(T.mal)}.${T.ov && O.genById[T.ov] ? ` <a href="#/oving/${T.ov}">Øv på typen med nye tall</a>.` : ''}</p>` +
+        (gs.length ? `<h4>Delspørsmålene</h4><ul class="keypoints">${gs.map((g) => `<li><b>Når ${esc(KJ.grep[g].naar)}:</b><br>${esc(KJ.grep[g].gjor)}. <span class="small muted">${esc(KJ.grep[g].mal)}</span></li>`).join('')}</ul>` : '') + '</div></details>'; };
+      view.innerHTML = '<div class="crumbs"><a href="#/quiz">Quiz</a> › Kjenn igjen oppgaven</div><h1>Kjenn igjen oppgaven</h1>' +
+        '<p class="lead">Du får eksamenstekst ordrett, uten tittel, kapittel eller hint. Velg hvilken oppgavetype det er, eller hva delspørsmålet ber deg om å gjøre. Etterpå markeres ordene som avslører det, og du ser hvilken mal i eksamensboka som passer.</p>' +
+        (due.length ? `<div class="callout warn" id="kjdue"><p><b>${due.length} spørsmål du har svart feil på</b> kommer igjen i de neste rundene, høyst ${QREP} per runde, til du svarer riktig.</p><p><a class="btn" href="#/kjenn/repeter">Repeter bare ${due.length === 1 ? 'dette' : 'disse'} (${due.length})</a></p></div>`
+          : `<p class="small muted" style="max-width:68ch">${answered ? 'Ingen spørsmål venter på repetisjon. ' : ''}Svarer du feil, kommer spørsmålet igjen i senere runder til du svarer riktig.</p>`) +
+        '<p><a class="btn primary big" href="#/kjenn/blandet">Start blandet runde</a></p><h2>Eller velg</h2><ul class="rows">' +
+        `<li><a class="rowlink" href="#/kjenn/oppgaver"><span class="rl-title">Hele oppgaver: hvilken oppgavetype?</span><span class="rl-sub">${nT} oppgavetekster fra eksamen ${ys[0]}–${ys[ys.length - 1]}, uten delspørsmålene. ${tKeys.length} oppgavetyper.</span><span class="rl-meta">${kjStat('t')}</span></a></li>` +
+        `<li><a class="rowlink" href="#/kjenn/deler"><span class="rl-title">Delspørsmål: hva skal du gjøre?</span><span class="rl-sub">${nD} delspørsmål slik de er formulert på eksamen. ${gKeys.length} fremgangsmåter.</span><span class="rl-meta">${kjStat('d')}</span></a></li></ul>` +
+        `<h2 id="kjopp">Kjennetegnene samlet</h2><p class="small muted" style="max-width:68ch">Til å slå opp i: hva som avslører hver oppgavetype, og hva formuleringene i delspørsmålene ber deg om å gjøre.</p>${Object.keys(KJ.typer).map(group).join('')}`;
+      return;
+    }
+    if (!MODES[mode]) return notFound('runden', 'kjenn', 'Til Kjenn igjen oppgaven');
+    const R0 = U.rng(U.newSeed()), kind = mode === 'oppgaver' ? 't' : mode === 'deler' ? 'd' : '';
+    // Variasjon: høyst `cap` spørsmål av samme type eller grep i en runde.
+    const take = (list, n, cap) => { const cnt = {}, out = []; for (const x of list) { if (out.length >= n) break; if ((cnt[x.key] || 0) >= cap) continue; cnt[x.key] = (cnt[x.key] || 0) + 1; out.push(x); } return out; };
+    const fresh = (k) => R0.shuffle(kjItems.filter((x) => x.kind === k && !S.kj.miss[x.id]));
+    // Spørsmål du har svart feil på, kommer først i køen (høyst QREP per runde). En blandet runde har tre hele oppgaver og resten delspørsmål.
+    let pool;
+    if (mode === 'repeter') pool = kjDue('').slice(0, 10);
+    else {
+      const rep = kjDue(kind).slice(0, QREP), need = 10 - rep.length;
+      let other;
+      if (kind) other = take(fresh(kind), need, 2);
+      else { const T = take(fresh('t'), Math.min(need, Math.max(0, 3 - rep.filter((x) => x.kind === 't').length)), 1); other = T.concat(take(fresh('d'), need - T.length, 2)); }
+      pool = R0.shuffle(rep.concat(other));
+    }
+    const crumbs = `<div class="crumbs"><a href="#/quiz">Quiz</a> › <a href="#/kjenn">Kjenn igjen oppgaven</a> › ${MODES[mode]}</div>`;
+    if (!pool.length) {
+      view.innerHTML = crumbs + `<h1>${mode === 'repeter' ? 'Repeter spørsmål' : MODES[mode]}</h1><div class="empty"><h2>${answered ? 'Ingenting å repetere' : 'Ingenting å repetere ennå'}</h2><p>${answered
+        ? 'Alle spørsmål du har svart feil på, er besvart riktig senere. Nye feil havner her og kommer igjen i de neste rundene.'
+        : 'Når du svarer feil på et spørsmål, havner det her og kommer igjen i senere runder til du svarer riktig.'}</p><p class="row"><a class="btn primary" href="#/kjenn/blandet">Start blandet runde</a><a class="btn" href="#/kjenn">Til oversikten</a></p></div>`;
+      return;
+    }
+    const wasDue = new Set(pool.filter((x) => S.kj.miss[x.id]).map((x) => x.id));
+    let i = 0, right = 0, cleared = 0; const missed = [];
+    const show = () => {
+      if (i >= pool.length) {
+        const left = kjDue(mode === 'repeter' ? '' : kind).length;
+        view.innerHTML = crumbs + `<h1>${right} av ${pool.length} riktige</h1>` +
+          (wasDue.size ? `<p class="statline" id="kjsum">${wasDue.size} av spørsmålene var repetisjon. ${cleared ? `<b>${cleared}</b> er nå riktig og fjernet fra repetisjonen.` : 'Ingen av dem ble riktig denne gangen.'}</p>` : '') +
+          (missed.length ? `<h2>Disse kommer igjen i en senere runde</h2><ul class="keypoints">${missed.map((x) => { const C = x.kind === 't' ? KJ.typer[x.key] : KJ.grep[x.key], q = kjPlain(x.kind === 't' ? x.t.text : x.p.q);
+            return `<li><b>${kjSrc(x)}:</b> «${esc(q.length > 150 ? q.slice(0, 150).replace(/\s+\S*$/, '') + ' …' : q)}»<br>${x.kind === 't' ? 'Oppgavetype' : 'Riktig grep'}: ${esc(x.kind === 't' ? C.navn : C.gjor)}. <a href="#/eksamen/${x.e.id}">Se oppgaven med fasit og løsning</a></li>`; }).join('')}</ul>` : '<p>Alt riktig.</p>') +
+          `<p class="row"><button class="btn primary" type="button" id="again">${mode === 'repeter' && left ? `Repeter igjen (${left})` : 'Ny runde'}</button><a href="#/kjenn">Til oversikten</a></p>`;
+        $('#again').onclick = () => { if (mode === 'repeter' && !left) location.hash = '#/kjenn/blandet'; else routes.kjenn(mode); };
+        view.focus(); return;
+      }
+      const it = pool[i], isT = it.kind === 't', C = isT ? KJ.typer[it.key] : KJ.grep[it.key], isRep = wasDue.has(it.id), m0 = S.kj.miss[it.id];
+      // Tre feil svar: for hele oppgaver de to typene den oftest forveksles med og én til, for delspørsmål tre av grepene som er feil her.
+      const wrong = isT ? C.lik.filter((k) => tKeys.includes(k)).slice(0, 2).concat(R0.shuffle(tKeys.filter((k) => k !== it.key && !C.lik.includes(k))).slice(0, 1))
+        : R0.shuffle(C.lik.filter((k) => KJ.grep[k])).slice(0, 3);
+      const opts = R0.shuffle([it.key].concat(wrong)), label = (k) => (isT ? KJ.typer[k].navn : KJ.grep[k].gjor);
+      const intro = isT ? '' : kjHtml(it.t.text), introLen = isT ? 0 : kjPlain(it.t.text).length;
+      view.innerHTML = crumbs +
+        `<p class="eyebrow" id="kjhead" tabindex="-1">Spørsmål ${i + 1} av ${pool.length} · ${isT ? 'hele oppgaven' : 'delspørsmål'}${isRep ? ' · <span class="tag warm">Repetisjon</span>' : ''}</p><div class="progress" aria-hidden="true"><i style="width:${i / pool.length * 100}%"></i></div>` +
+        `<div id="kjq">${isT ? `<div class="task-text" id="kjtext">${kjHtml(it.t.text)}</div>`
+          : `${introLen ? `<details id="kjctx"${introLen <= 700 || C.vis ? ' open' : ''}><summary>Oppgaveteksten delspørsmålet hører til</summary><div class="inner task-text">${intro}</div></details>` : ''}<div class="part"><div class="letter" aria-hidden="true">${esc(it.p.label)}</div><div class="body"><span class="sr">Delspørsmål ${esc(it.p.label)}: </span><div class="part-q" id="kjtext">${kjHtml(it.p.q)}</div></div></div>`}</div>` +
+        `<h2 style="border:0;margin-top:.8em" id="qq" tabindex="-1">${isT ? 'Hvilken oppgavetype er dette?' : 'Hva ber delspørsmålet deg om å gjøre?'}</h2>${isRep && m0 ? `<p class="small muted" id="kjrep">Du har svart feil på dette spørsmålet ${m0.n > 1 ? m0.n + ' ganger' : 'før'}.</p>` : ''}` +
+        `<div id="opts" role="group" aria-labelledby="qq">${opts.map((o) => `<button class="choice" type="button" data-o="${esc(o)}">${esc(label(o))}</button>`).join('')}</div><div id="why" role="status"></div>`;
+      $('#opts').onclick = (e) => {
+        const b = e.target.closest('.choice'); if (!b || b.disabled) return; const ok = b.dataset.o === it.key, chosen = isT ? KJ.typer[b.dataset.o] : KJ.grep[b.dataset.o];
+        $$('.choice').forEach((x) => { x.disabled = true; if (x.dataset.o === it.key) x.classList.add('right'); }); if (!ok) { b.classList.add('wrong'); missed.push(it); } else right++;
+        const st = S.kj[it.kind]; st.n++; if (ok) st.ok++;
+        let note = '';
+        if (!ok) { const m = S.kj.miss[it.id]; S.kj.miss[it.id] = { t: Date.now(), n: (m ? m.n : 0) + 1 }; note = 'Spørsmålet kommer igjen i en senere runde.'; }
+        else if (S.kj.miss[it.id]) { delete S.kj.miss[it.id]; cleared++; note = 'Fjernet fra repetisjonen.'; }
+        save();
+        // Gul tusj på ordene som avslører svaret: i delspørsmålet (eller hele teksten), og i oppgaveteksten over når grepet har egne ord der.
+        const ctx = $('#kjctx'), hits = kjMark($('#kjtext'), C.sig) + (ctx ? kjMark(ctx.querySelector('.inner'), C.ctx) : 0);
+        if (ctx && ctx.querySelector('mark')) ctx.open = true;
+        $('#why').innerHTML = `<div class="callout ${ok ? 'good' : 'bad'}"><p><b>${ok ? 'Riktig.' : 'Feil.'}</b> Slik kjenner du den igjen: ${esc(cap(C.naar))}.${hits ? ' Ordene som avslører det, er markert i teksten.' : ''}</p>` +
+          (ok ? '' : `<p id="kjvalgt">Du valgte «${esc(label(b.dataset.o))}». ${chosen.aldri ? esc(chosen.aldri) : 'Det passer når ' + esc(chosen.naar) + '.'}</p>`) +
+          `<p><b>${isT ? 'Slik starter du:' : 'Slik gjør du det:'}</b> ${esc(isT ? C.start : C.slik)}</p>` +
+          `<p class="small">I eksamensboka: ${esc(C.mal)}. Hentet fra <a href="#/eksamen/${it.e.id}" target="_blank" rel="noopener">${kjSrc(it).replace(/^E/, 'e')}${isT ? ` (${it.t.weight} % av settet)` : ''}</a>, der fasit og løsning står (åpnes i ny fane).${note ? `<br>${note}` : ''}</p></div>` +
+          `<button class="btn primary" type="button" id="nx">${i + 1 < pool.length ? 'Neste spørsmål' : 'Se resultat'}</button>`;
+        $('#nx').onclick = () => { i++; show(); scrollTo(0, 0); }; $('#nx').focus({ preventScroll: true });
+        $('#why').scrollIntoView({ block: 'nearest' });
+      };
+      // Fokus øverst i spørsmålet, så skjermleseren leser oppgaveteksten før svaralternativene.
+      if (i > 0) $('#kjhead').focus({ preventScroll: true });
     };
     show();
   };
@@ -887,7 +1048,7 @@
     const known = Object.prototype.hasOwnProperty.call(routes, parts[0]);
     // Krasjer noe, skal brukeren få beskjed og en vei videre, ikke se innholdet fra forrige side under en ny fane.
     try {
-      drawNav(known ? ({ eksamen: 'eksamener', repeter: 'oving' }[parts[0]] || parts[0]) : '');
+      drawNav(known ? ({ eksamen: 'eksamener', repeter: 'oving', kjenn: 'quiz' }[parts[0]] || parts[0]) : '');
       if (!known) { setTitle('Fant ikke siden'); notFound('siden', '', 'Til forsiden'); }
       else routes[parts[0]](parts[1], parts[2]);
     } catch (e) {

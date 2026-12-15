@@ -27,4 +27,27 @@ if (O.theory) console.log('teori-kapitler:', O.theory.map((c) => c.nr).join(',')
 if (O.quiz) { const ids = O.quiz.map((q) => O.U.hash(q.q)), dup = ids.length - new Set(ids).size; console.log('quiz-spørsmål:', O.quiz.length, dup ? `– ${dup} like id-er` : '(unike id-er)'); if (dup) bad++;
   const badq = O.quiz.filter((q) => !Array.isArray(q.options) || q.options.length !== 4 || new Set(q.options).size !== 4 || !(q.correct >= 0 && q.correct <= 3) || !q.why); if (badq.length) { console.log('UGYLDIGE QUIZSPØRSMÅL:', badq.map((q) => q.q.slice(0, 50)).join(' | ')); bad++; } }
 
+// «Kjenn igjen oppgaven»: merkingen i js/data/kjenn.js må peke på oppgaver, delspørsmål og grep som finnes, og signalordene må treffe teksten.
+if (O.kjenn) { const K = O.kjenn, kb = bad;
+  const plain = (h) => String(h || '').replace(/<(span|p) class="muted small">.*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const at = (k) => { const m = /^(\d{4})-(\d+)([a-z]?)$/.exec(k), e = m && O.exams.find((x) => String(x.id) === m[1]), t = e && e.tasks.find((x) => String(x.nr) === m[2]); return t ? { t, p: m[3] ? t.parts.find((x) => x.label === m[3]) : null, part: !!m[3] } : null; };
+  const hit = (sigs, s) => (sigs || []).filter((r) => { try { return new RegExp('(?:^|[^\\p{L}])(?:' + r + ')', 'iu').test(s); } catch (e) { console.log('KJENN: ugyldig uttrykk', r); bad++; return false; } });
+  const fail = (...a) => { console.log('KJENN:', ...a); bad++; };
+  const tKeys = Object.keys(K.typer).filter((k) => K.typer[k].sig);
+  for (const k of tKeys) { const T = K.typer[k]; for (const f of ['navn', 'naar', 'start', 'mal', 'ov']) if (!T[f]) fail('typen', k, 'mangler', f);
+    if (!O.genById[T.ov]) fail('typen', k, 'peker på en oppgavetype som ikke finnes:', T.ov);
+    if (!(T.lik || []).length || T.lik.some((x) => !tKeys.includes(x) || x === k)) fail('typen', k, 'har ugyldig lik'); if (!Object.values(K.oppgaver).includes(k)) fail('typen', k, 'har ingen oppgaver'); }
+  for (const [k, ty] of Object.entries(K.oppgaver)) { const f = at(k); if (!f || f.part || !tKeys.includes(ty)) { fail('oppgaven', k, 'finnes ikke eller har ukjent type', ty); continue; }
+    const s = plain(f.t.text); if (s.length < 100) fail('oppgaven', k, 'har ingen innledning å vise'); if (hit(K.typer[ty].sig, s).length < 2) fail('oppgaven', k, 'har færre enn to signalord for', ty); }
+  const used = {};
+  for (const [k, g] of Object.entries(K.deler)) { const f = at(k), G = K.grep[g]; if (!f || !f.p || !G || !G.lik) { fail('delspørsmålet', k, 'finnes ikke eller har ukjent grep', g); continue; } used[g] = 1;
+    if (!hit(G.sig, plain(f.p.q)).length) fail('delspørsmålet', k, 'har ingen signalord for', g); hit(G.ctx, plain(f.t.text)); }
+  const gj = Object.values(K.grep).map((x) => x.gjor); if (new Set(gj).size !== gj.length) fail('to grep har samme svartekst');
+  for (const [g, G] of Object.entries(K.grep)) { if (!G.gjor || /[.!?]$/.test(G.gjor)) fail('grepet', g, 'mangler svartekst, eller den slutter med punktum');
+    if (!G.lik) { if (!g.startsWith('x-') || !G.aldri) fail('feilgrepet', g, 'mangler forklaring (aldri)'); if (!Object.values(K.grep).some((x) => (x.lik || []).includes(g))) fail('feilgrepet', g, 'brukes ikke'); continue; }
+    for (const f of ['naar', 'slik', 'mal']) if (!G[f]) fail('grepet', g, 'mangler', f); if (!K.typer[G.g]) fail('grepet', g, 'har ukjent gruppe', G.g); if (!used[g]) fail('grepet', g, 'har ingen delspørsmål');
+    if (G.lik.length < 3 || new Set(G.lik).size !== G.lik.length || G.lik.some((x) => !K.grep[x] || x === g)) fail('grepet', g, 'må ha minst tre ulike, gyldige feilsvar'); }
+  console.log('kjenn igjen oppgaven:', Object.keys(K.oppgaver).length, 'hele oppgaver i', tKeys.length, 'typer,', Object.keys(K.deler).length, 'delspørsmål i', Object.keys(used).length, 'grep,', Object.values(K.grep).filter((x) => !x.lik).length, 'feilgrep', bad === kb ? '(gyldig merking)' : `– ${bad - kb} problemer`);
+} else { console.log('KJENN: js/data/kjenn.js ble ikke lastet'); bad++; }
+
 process.exit(bad ? 1 : 0);
