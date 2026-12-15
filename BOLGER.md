@@ -47,6 +47,7 @@ Arbeidet gjøres i bølger. Etter hver bølge rapporterer Claude i dette formate
 | 25 | Excel-arbeidsbøker: eksamensoppgaver per kapittel, og fasit | Ferdig |
 | 26 | Nyeste eksamen først i Excel, og nedlasting av Excel-filene fra siden | Ferdig |
 | 27 | Kapittelmerke i Excel, pensum per deloppgave på siden, Øv-meny i prognosen, Kalkulatorer i menyen | Ferdig |
+| 28 | Eksamensboka: Excel-fil med sju maler som regner, formelark og fasit, kontrollert mot 30 oppgaver | Ferdig |
 
 ## Bølge 4: faglig kvalitetssikring (ferdig)
 
@@ -691,7 +692,60 @@ Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige q
 
 Avgjort av eier etter bølgen: «Pensum»-linjen står på alle deloppgaver, også dem med ett kapittel (1a). Oppgavene om WACC og nåverdi etter skatt blir stående under kapittel 8, med merke og henvisning fra kapittel 11 (2a). Ingen kodeendring trengtes.
 
+## Bølge 28: eksamensboka (ferdig)
+
+Ønske fra eier: se på «Mal for investering og finansiering.xlsx» i Drive og utred hvordan den kan legges til fasitfilen, for å lage det beste Excel-arket å ha med på eksamen. Etter utredningen valgte eier en egen, tredje fil.
+
+Hva utredningen fant i malen fra Drive:
+
+- Den er god som idé (inndata øverst, formler under), og to av eksemplene i den er eksamen 2024 oppgave 2 og 4 med riktige svar.
+- Den kan ikke limes rett inn: 18 skjermbilder (1,9 MB av 2 MB), en lenke til en annen persons fil, `#REF!` i sammenligningen av to prosjekter, en formel for minimum varians som bare gjelder når kovariansen er 0, effektiv rente låst til 12 terminer og kontantrabatt låst til 360 dager. Én del er merket som utestet av den som laget den.
+- Ingenting er kopiert fra filen. Malene er skrevet på nytt i `tools/excel_mal.py`.
+
+Hva som er laget:
+
+- **`excel/OKAD221_eksamen.xlsx`** (203 kB, 24 faner), laget av `tools/excel.py`. Oppgave- og fasitfilen er uendret.
+- **Start:** slik bruker du boka (seks steg), og tabellen «Finn riktig mal» med oppgavetypene fra prognosen for 2026, sortert etter sannsynlighet, med lenke til malen. Nederst står hva malene ikke dekker.
+- **Sju malfaner** med blå celler for inndata, grønne for forslag som kan overskrives, og gule for svar. Formlene er vanlige celleformler uten makroer, navn, matriseformler eller lenker ut av boka, og de regner inntil 10 år:
+  - Mal WACC og skatt: KVM, WACC, kontantstrøm etter skatt med arbeidskapital, nåverdi av skattebesparelsen ved saldoavskrivning, salgsverdi og saldotabell år for år.
+  - Mal Prosjekt: kontantstrøm før skatt, nåverdi, internrente, tilbakebetalingstid, kritiske verdier, og sammenligning av inntil tre prosjekter med avkastningskravet som gir lik nåverdi.
+  - Mal Portefølje: forventning, standardavvik, kovarians og korrelasjon fra utfall eller kurser, portefølje av to og tre aksjer, minimum varians (gjelder også når kovariansen ikke er 0), risikofri plassering, beta og KVM.
+  - Mal Obligasjon: spotrenter fra nullkupongobligasjoner, terminrenter, kurs, durasjon, avkastning til forfall og ny kurs ved renteendring.
+  - Mal Lån: annuitetslån med gebyrer og effektiv rente, restgjeld og endringer underveis, nominell og effektiv rente, realrente etter skatt, kassekreditt, leverandørkreditt, serielån, avdragsfritt lån og effektiv rente for en fri betalingsrekke.
+  - Mal Levetid: nåverdi og nåverdiannuitet for hver mulig levetid, optimal levetid og utskiftingstid.
+  - Mal Rente: sluttverdi og nåverdi av ett beløp, like beløp hver periode, evigvarende og voksende beløp, og ujevn kontantstrøm.
+- Hver mal åpnes med tallene fra en gammel eksamensoppgave, og linjen øverst sier hvilken og hva fasiten er. Brukeren ser dermed at malen gir fasitsvaret før egne tall legges inn.
+- **Formler:** fellene fra prognosen, og formler, fremgangsmåter, typiske feil og Excel-funksjoner for hvert kapittel, hentet fra teorien på siden.
+- **Oversikt, Kap 1–13 og Merknader** er fasiten som før. Under hver eksamensoppgave står en lenke til malen som passer, og hver fane har lenke tilbake til Start.
+- Formlenes resultater er lagret i filen (regnet ut med LibreOffice), så tallene vises i forhåndsvisning og i beskyttet visning. Excel regner alt på nytt når boka åpnes for redigering.
+- **På siden:** en egen boks på Tidligere eksamener, «Eksamensboka: maler som regner for deg», med knappen «Last ned eksamensboka» og filstørrelse. Under hver oppgave i eksamenssettene står hvilken mal som passer, for eksempel «Regn den selv i eksamensboka: fanen «Mal WACC og skatt»». Alle 40 oppgaver har minst én mal.
+- Når noe går galt: boksen sier at reglene for egne filer må sjekkes, og hva malene ikke dekker. Mangler boka i datafilen (eldre fil i mellomlageret), vises verken boksen eller mal-lenkene, og de to andre filene vises som før. I malene gir tomme deler tomme svar i stedet for feilverdier. Minimum varians utenfor 0–100 % får en forklaring om shortsalg ved siden av.
+- Versjonsnummeret er økt til `?v=29`.
+
+Ny kontroll, `tools/excel_check.py`: 30 eksempler fra eksamenssettene 2017–2025 og kapittel-LF legges inn i malene, LibreOffice regner ut formlene, og 191 tall sammenlignes med fasiten. Deretter kontrolleres de 64 tallene som ligger lagret i filen som lastes ned. 0 avvik. Kontrollen fant underveis at 2025 oppgave 4 har forventet avkastning 7,53 % for aksje A (løsningsforslaget runder til 7,5 %), og at løsningsforslaget for avdragsfritt lån i 2019 regner uten termingebyr.
+
+Kontroller i `e2e.js` (28 nye):
+
+- I 320 og 1200 px:
+  - Knappen for eksamensboka finnes på Tidligere eksamener, med filstørrelse, og er stor nok å trykke på.
+  - Teksten sier hvor mange maler boka har, hva den ikke dekker, og at reglene må sjekkes.
+  - Oppgaver og fasit ligger der som før, også på teorisidene.
+  - Hver oppgave i 2025 viser hvilken mal som passer.
+  - Ingen sidelengs rulling.
+- Filen svarer på serveren, er xlsx og er like stor som oppgitt, og et klikk gir nedlasting med riktig filnavn.
+- Alle 40 oppgaver har minst én mal som finnes i boka.
+- Siden virker med en datafil uten boka.
+- Boka har Start, sju maler, Formler og de 13 kapittelfanene. Alle lenkene peker til en fane som finnes, og hver fane har lenke tilbake til Start.
+- Alle formlene i malene har lagret verdi, ingen celle viser feilverdi, og tekst som begynner med likhetstegn, er ikke blitt til formler. Denne kontrollen fant en celle i Formler-fanen som viste `#N/A`.
+- Boka har ingen bilder, makroer eller lenker til andre filer.
+- `tools/excel_check.py` går uten avvik.
+
+Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål med unike id-er), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `python3 tools/excel_check.py` OK (30 eksempler, 255 kontrolltall, 0 avvik), `tools/e2e.js` 827 bestått.
+
 ## Åpne punkter
+
+- Eksamensboka er bare regnet ut og kontrollert i LibreOffice. Den er ikke åpnet i Excel. Det må eier teste: at boka åpnes uten advarsel om reparasjon, at tallene i malene er de samme som i linjen øverst, og at Målsøking virker.
+- Om egne Excel-filer er tillatt på eksamen, er ikke kjent. Eier må sjekke eksamensinformasjonen.
 
 - Altmans grenseverdier (1,81 og 2,99) er ikke kontrollert mot læreboka. Beholdt i oppgaveteksten, avgjort av eier.
 - Ekte utskrift og flytting mellom fysiske enheter er ikke testet (bare i hodeløs Chromium, A4-PDF).
@@ -704,16 +758,17 @@ Avgjort av eier etter bølge 6: de fire nye typene holdes utenfor prøveeksamene
 
 ## Neste bølge (forslag)
 
-Alle kapitler har nå minst 16 quizspørsmål, og kapitlene med mest eksamensvekt har 20 eller flere. Kapittel-LF har få oppgaver med full løsning igjen som ikke ligger nær en generator som finnes. Neste bølge bør bare komme hvis eier finner noe i bruk. Meldingen under er laget for funn. Bytt punkt 1 med for eksempel «fire nye quizspørsmål i kapittel 2 og 5» for mer innhold. Erstatt «<funn>» med selve funnet, ellers spør Claude hva bølgen skal inneholde.
+Eksamensboka er ny og bare prøvd i LibreOffice. Neste bølge bør bygge på det eier finner når boka brukes i Excel på et par gamle eksamenssett: en mal som mangler en del, en tekst som er uklar, eller en oppgavetype som ikke passer i noen mal. Meldingen under er laget for funn. Erstatt «<funn>» med selve funnet, ellers spør Claude hva bølgen skal inneholde.
 
 ## Melding for neste bølge (kopier inn i ny chat)
 
 ```text
-Kjør bølge 28 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
+Kjør bølge 29 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
 
-Innhold i bølge 28:
-1. Rett det jeg har funnet i bruk (side, skjerm, hva jeg gjorde og hva som skjedde): <funn>.
-2. Øk versjonsnummeret (?v=) i index.html hvis JS eller CSS endres, oppdater tools/e2e.js og kjør check.js 3000, verify.js 1000 og e2e.js før du rapporterer.
+Innhold i bølge 29:
+1. Rett det jeg har funnet i bruk av eksamensboka eller siden (fane eller side, hva jeg gjorde og hva som skjedde): <funn>.
+2. Endres malene: legg til et eksempel i CASES i tools/excel_mal.py, kjør python3 tools/excel.py og python3 tools/excel_check.py.
+3. Øk versjonsnummeret (?v=) i index.html hvis JS eller CSS endres, oppdater tools/e2e.js og kjør check.js 3000, verify.js 1000 og e2e.js før du rapporterer.
 
 Commit, push og merge når alt er grønt.
 ```

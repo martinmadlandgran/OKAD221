@@ -688,10 +688,15 @@
   const XL = O.excel;
   const xlLink = (k, txt, cls) => `<a${cls ? ` class="${cls}"` : ''} href="${XL.files[k].path}" download>${txt}</a>`;
   const xlButtons = () => `<p class="row">${xlLink('oppgaver', `Last ned oppgavene (Excel, ${XL.files.oppgaver.kb}\u00a0kB)`, 'btn primary')}${xlLink('fasit', `Last ned fasit (Excel, ${XL.files.fasit.kb}\u00a0kB)`, 'btn')}</p>`;
+  // Eksamensboka: malfaner med formler, formelark og de løste oppgavene i én fil. Vises bare når filen står i datafilen.
+  const xlMal = () => { const f = XL && XL.files.eksamen, n = f && (XL.mals || []).length; if (!f || !n) return '';
+    return `<div class="callout" id="xlmal"><h4 style="margin-top:0">Eksamensboka: maler som regner for deg</h4><p>Én Excel-fil til selve eksamen. Fanen «Start» viser hvilken mal som passer til hver oppgavetype. Du skriver tallene fra oppgaven i de blå cellene, og malen regner ut svaret med synlige formler. Hver av de ${n} malene åpnes med tallene fra en gammel eksamensoppgave, så du kan se at den gir fasitsvaret. Formelark og alle de løste eksamensoppgavene ligger i samme fil.</p><p class="row">${xlLink('eksamen', `Last ned eksamensboka (Excel, ${f.kb}\u00a0kB)`, 'btn')}</p><p class="small muted">Sjekk i eksamensinformasjonen at egne filer er tillatt. Malene dekker ikke opsjoner, leasing, factoring og kredittvurdering. Øv med boka på et par gamle oppgaver først, så du vet hvor tallene skal stå.</p></div>`; };
+  const xlTaskMal = (k) => { const m = XL.files.eksamen && XL.tmal && XL.tmal[k]; if (!m || !m.length) return '';
+    return ` Regn den selv i ${xlLink('eksamen', 'eksamensboka', '')}: ${m.length > 1 ? 'fanene' : 'fanen'} ${m.map((x) => `«${x}»`).reduce((acc, x, i, a) => acc + (i ? (i === a.length - 1 ? ' og ' : ', ') : '') + x, '')}.`; };
   routes.eksamener = () => {
     setTitle('Tidligere eksamener');
     view.innerHTML = '<h1>Tidligere eksamener</h1><p class="lead">Prøv selv først. Åpne deretter fasit og løsning, og kryss av det du fikk til.</p>' +
-      (XL ? `<div class="callout" id="xl"><h4 style="margin-top:0">Alle oppgavene i Excel</h4><p>Alle ${O.exams.reduce((a, e) => a + e.tasks.length, 0)} eksamensoppgavene er ordnet etter kapittel i læreboka, med nyeste eksamen først og tabellene som tall i cellene. Kapitteloppgavene fra boka er også med. Fasiten ligger i en egen fil, så du ikke ser svarene mens du jobber.</p>${xlButtons()}<p class="small muted">Excel-filene passer best på PC. På mobil åpnes de i en app for regneark.</p></div>` : '') +
+      (XL ? `<div class="callout" id="xl"><h4 style="margin-top:0">Alle oppgavene i Excel</h4><p>Alle ${O.exams.reduce((a, e) => a + e.tasks.length, 0)} eksamensoppgavene er ordnet etter kapittel i læreboka, med nyeste eksamen først og tabellene som tall i cellene. Kapitteloppgavene fra boka er også med. Fasiten ligger i en egen fil, så du ikke ser svarene mens du jobber.</p>${xlButtons()}<p class="small muted">Excel-filene passer best på PC. På mobil åpnes de i en app for regneark.</p></div>` + xlMal() : '') +
       '<ul class="rows">' +
       O.exams.map((e) => {
         const tot = U.sum(e.tasks.map((t) => t.parts.length)), done = U.sum(e.tasks.map((t) => t.parts.filter((p) => S.exam[`${e.id}-${t.nr}${p.label}`]).length));
@@ -713,7 +718,7 @@
             <details><summary>Løsning steg for steg</summary><div class="inner"><p class="tag">${src[p.src] || 'Tall fra løsningsforslaget, forklaringen er lagt til'}</p>${p.method}</div></details>
             <p><label><input type="checkbox" data-k="${k}" ${S.exam[k] ? 'checked' : ''}>Denne fikk jeg til (deloppgave ${t.nr}${p.label})</label></p></div></div>`; }).join('') +
           `<p class="small noprint">Samme type med nye tall: ${related.map((g) => `<a href="#/oving/${g}">${O.genById[g].title}</a>`).join(' · ')}` +
-          (XL && XL.tasks[`${e.id}-${t.nr}`] ? `<br><span class="xl">I Excel: fanen «Kap ${XL.tasks[`${e.id}-${t.nr}`]}» i ${xlLink('oppgaver', 'oppgavefilen', '')} og ${xlLink('fasit', 'fasiten', '')}.</span>` : '') + '</p></section>';
+          (XL && XL.tasks[`${e.id}-${t.nr}`] ? `<br><span class="xl">I Excel: fanen «Kap ${XL.tasks[`${e.id}-${t.nr}`]}» i ${xlLink('oppgaver', 'oppgavefilen', '')} og ${xlLink('fasit', 'fasiten', '')}.${xlTaskMal(`${e.id}-${t.nr}`)}</span>` : '') + '</p></section>';
       }).join('');
     view.onchange = (ev) => { const k = ev.target.dataset && ev.target.dataset.k; if (k) { S.exam[k] = ev.target.checked; save(); } };
   };

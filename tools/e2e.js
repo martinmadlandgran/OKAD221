@@ -925,6 +925,62 @@ for f in ['excel/OKAD221_oppgaver.xlsx', 'excel/OKAD221_fasit.xlsx']:
     print(n, first)`], { cwd: require('path').join(__dirname, '..'), encoding: 'utf8' }).trim().split('\n');
     ok(out.length === 2 && out.every((l) => /^50 \('\+ kap 2', 'a\)'\)$/.test(l)), 'bølge 27: Excel har 50 kapittelmerker i begge filene, til venstre for bokstaven (' + out.join(' | ') + ')');
   }
+  // 37) Bølge 28: eksamensboka (maler med formler) kan lastes ned, og hver eksamensoppgave viser hvilken mal som passer
+  { const root = require('path').join(__dirname, '..');
+    for (const w of [320, 1200]) { const q = await mk({ w, h: 800 }); await go(q, 'eksamener');
+      const a = await q.evaluate(() => [...document.querySelectorAll('#xlmal a[download]')].map((x) => ({ href: x.getAttribute('href'), t: x.textContent, h: x.getBoundingClientRect().height })));
+      ok(a.length === 1 && /OKAD221_eksamen\.xlsx$/.test(a[0].href) && /^Last ned eksamensboka \(Excel, \d+.kB\)$/.test(a[0].t), `bølge 28 ${w}px: Tidligere eksamener har nedlasting av eksamensboka med filstørrelse`);
+      ok(a.length === 1 && a[0].h >= 40, `bølge 28 ${w}px: knappen er stor nok å trykke på`);
+      ok(await q.evaluate(() => { const t = document.querySelector('#xlmal').textContent; return t.includes(`Hver av de ${OKAD.excel.mals.length} malene`) && /egne filer er tillatt/.test(t) && /dekker ikke opsjoner/.test(t); }), `bølge 28 ${w}px: teksten sier hvor mange maler boka har, hva den ikke dekker, og at reglene må sjekkes`);
+      ok((await q.locator('#xl a[download]').count()) === 2, `bølge 28 ${w}px: oppgaver og fasit ligger der som før`);
+      ok(!(await overflow(q)), `bølge 28 ${w}px: ingen sidelengs rulling på Tidligere eksamener`);
+      await go(q, 'eksamen/2025'); const t = await q.evaluate(() => [...document.querySelectorAll('.xl')].map((x) => ({ t: x.textContent, n: x.querySelectorAll('a[download]').length })));
+      ok(t.length === 5 && t.every((x) => x.n === 3) && /Regn den selv i eksamensboka: fanen «Mal WACC og skatt»\.$/.test(t[4].t) && /fanene «Mal Lån» og «Mal Levetid»\.$/.test(t[2].t), `bølge 28 ${w}px: hver oppgave i 2025 viser hvilken mal som passer`);
+      ok(!(await overflow(q)), `bølge 28 ${w}px: ingen sidelengs rulling på eksamen 2025`);
+      await go(q, 'tema/4'); ok((await q.locator('#xl a[download]').count()) === 2 && (await q.locator('#xlmal').count()) === 0, `bølge 28 ${w}px: teorisidene har de to filene som før`);
+      await q.context().close(); }
+    const q = await mk(); await go(q, 'eksamener');
+    const info = await q.evaluate(async () => { const f = OKAD.excel.files.eksamen, r = await fetch(f.path), b = await r.arrayBuffer(); return { ok: r.ok, kb: f.kb, real: Math.round(b.byteLength / 1024), zip: new Uint8Array(b.slice(0, 2)).join(',') }; });
+    ok(info.ok && info.zip === '80,75' && Math.abs(info.real - info.kb) <= 1, `bølge 28: eksamensboka lastes ned, er xlsx og har oppgitt størrelse (${info.real} kB)`);
+    const [dl] = await Promise.all([q.waitForEvent('download'), q.click('#xlmal a[download]')]); ok(/OKAD221_eksamen\.xlsx$/.test(dl.suggestedFilename()), 'bølge 28: klikk gir nedlasting med riktig filnavn');
+    ok(await q.evaluate(() => OKAD.exams.every((e) => e.tasks.every((t) => (OKAD.excel.tmal[`${e.id}-${t.nr}`] || []).length >= 1 && OKAD.excel.tmal[`${e.id}-${t.nr}`].every((m) => OKAD.excel.mals.some((x) => x.fane === m))))), 'bølge 28: alle 40 eksamensoppgaver har minst én mal, og malen finnes i boka');
+    // Datafil uten eksamensboka (eldre fil i mellomlageret): de to andre filene vises som før
+    await q.route('**/js/data/excel.js*', async (r) => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()) + ';delete OKAD.excel.files.eksamen;delete OKAD.excel.mals;delete OKAD.excel.tmal;' }); });
+    await q.reload(); await go(q, 'eksamener');
+    ok((await q.locator('#xlmal').count()) === 0 && (await q.locator('#xl a[download]').count()) === 2, 'bølge 28: datafil uten eksamensboka gir siden med de to filene og ingen død lenke');
+    await go(q, 'eksamen/2025'); ok(await q.evaluate(() => [...document.querySelectorAll('.xl')].length === 5 && [...document.querySelectorAll('.xl')].every((x) => x.querySelectorAll('a[download]').length === 2 && !/eksamensboka/.test(x.textContent))), 'bølge 28: eksamenssidene virker uten eksamensboka');
+    await q.context().close();
+    // Selve boka: fanene, lenkene mellom dem, formlene og de lagrede verdiene
+    const res = require('child_process').execFileSync('python3', ['-c', `
+import json, openpyxl, zipfile, re
+f = 'excel/OKAD221_eksamen.xlsx'
+wb = openpyxl.load_workbook(f); vals = openpyxl.load_workbook(f, data_only=True)
+names = wb.sheetnames
+mals = [n for n in names if n.startswith('Mal ')]
+loc = lambda c: (c.hyperlink.location or c.hyperlink.target or '').lstrip('#') if c.hyperlink else ''
+links = [loc(c) for ws in wb.worksheets for row in ws.iter_rows() for c in row if loc(c)]
+dead = sorted({l for l in links if l.split('!')[0].strip("'") not in names})
+formulas = sum(1 for n in mals for row in wb[n].iter_rows() for c in row if c.data_type == 'f')
+stray = [ws.title + ' ' + c.coordinate for ws in wb.worksheets if ws.title not in mals for row in ws.iter_rows() for c in row if c.data_type == 'f']
+errors = sum(1 for ws in vals.worksheets for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith('#'))
+z = zipfile.ZipFile(f)
+# En formel uten lagret verdi vises som tom celle i forhåndsvisning. Tom tekst ("") er lagret som t="str" og er i orden.
+empty = sum(1 for n in z.namelist() if re.fullmatch(r'xl/worksheets/sheet\\d+\\.xml', n) for a, v in re.findall(r'<c r="[A-Z]+\\d+"([^>]*)><f>[^<]*</f>(?:<v>([^<]*)</v>|<v/>)?</c>', z.read(n).decode('utf-8')) if v == '' and 't="str"' not in a)
+extra = [n for n in z.namelist() if re.search(r'externalLink|vbaProject|media/|drawing', n)]
+start = ' '.join(str(c.value) for row in wb['Start'].iter_rows() for c in row if c.value)
+back = all(any(loc(c) == "'Start'!A1" for row in wb[n].iter_rows(max_row=3) for c in row) for n in names if n != 'Start')
+print(json.dumps(dict(names=names, mals=mals, links=len(links), dead=dead, formulas=formulas, empty=empty, errors=errors, extra=extra, back=back, stray=stray,
+  start=[m in start for m in mals], kap8=sum(1 for row in wb['Kap 8'].iter_rows() for c in row if loc(c) == "'Mal WACC og skatt'!A1"))))`], { cwd: root, encoding: 'utf8' });
+    const x = JSON.parse(res);
+    ok(x.names[0] === 'Start' && x.mals.length === 7 && x.names.indexOf('Formler') === 8 && x.names.filter((n) => /^Kap \d+$/.test(n)).length === 13 && x.names.includes('Merknader'), `bølge 28: boka har Start, 7 maler, Formler og de 13 kapittelfanene (${x.names.length} faner)`);
+    ok(x.links > 100 && x.dead.length === 0 && x.back, `bølge 28: alle ${x.links} lenker i boka peker til en fane som finnes, og hver fane har lenke tilbake til Start (${x.dead.join(', ')})`);
+    ok(x.start.every(Boolean) && x.kap8 >= 10, `bølge 28: Start nevner alle malene, og oppgavene i kapittel 8 lenker til malen (${x.kap8})`);
+    ok(x.formulas > 1000 && x.empty === 0 && x.errors === 0, `bølge 28: ${x.formulas} formler i malene har lagret verdi, og ingen celle viser feilverdi (${x.empty} tomme, ${x.errors} feil)`);
+    ok(x.stray.length === 0, `bølge 28: tekst som begynner med likhetstegn utenfor malene, er ikke blitt til formler (${x.stray.join(', ')})`);
+    ok(x.extra.length === 0, `bølge 28: boka har ingen bilder, makroer eller lenker til andre filer (${x.extra.join(', ')})`);
+    const chk = require('child_process').spawnSync('python3', ['tools/excel_check.py'], { cwd: root, encoding: 'utf8' });
+    ok(chk.status === 0 && / 0 avvik/.test(chk.stdout), `bølge 28: malene gir fasitsvarene fra eksamenssettene (${(chk.stdout || '').trim().split('\n').pop()})`);
+  }
   // Skjermbilder
   const s = await mk(); for (const [nm, h, full] of [['hjem', '', true], ['oving', 'oving', false], ['analyse', 'analyse', true], ['tema', 'tema/8', false], ['task', 'oving/k8-nv-etter-skatt-komplett/42', false]]) { await go(s, h); await s.screenshot({ path: `${out}/${nm}.png`, fullPage: full }); }
   await s.emulateMedia({ colorScheme: 'dark' }); await go(s, 'oving/k4-obligasjon-kurs-ytm-durasjon/3'); await s.click('#all'); await s.screenshot({ path: out + '/task-dark.png' });

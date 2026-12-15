@@ -1,16 +1,20 @@
 """Lager to Excel-arbeidsbøker fra eksamensdataene og kapittel-LF:
-excel/OKAD221_oppgaver.xlsx og excel/OKAD221_fasit.xlsx, med én fane per kapittel.
+excel/OKAD221_oppgaver.xlsx og excel/OKAD221_fasit.xlsx, med én fane per kapittel, og
+excel/OKAD221_eksamen.xlsx: malfaner med levende formler (tools/excel_mal.py), formelark og fasiten i én bok.
 
 Kjøres fra roten: python3 tools/excel.py
 Henter dataene med node (samme filer som nettsiden bruker), så teksten er ordrett den samme.
 """
-import json, os, re, subprocess, sys
+import json, os, re, shutil, subprocess, sys, tempfile, zipfile
+from xml.sax.saxutils import escape
 from bs4 import BeautifulSoup, NavigableString, Tag
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import excel_mal as MAL
 OUT = os.path.join(ROOT, 'excel')
 
 # ---------- Data ----------
@@ -18,7 +22,7 @@ JS = r"""
 const fs=require('fs'),vm=require('vm');const ctx={console,Intl,Math,Number,String,Array,Object,JSON,Date,RegExp,Error};
 ctx.window=ctx;ctx.self=ctx;ctx.globalThis=ctx;vm.createContext(ctx);
 for(const f of ['js/util.js','js/data/eksamen-a.js','js/data/eksamen-b.js','js/data/prognose.js','js/data/teori-a.js','js/data/teori-b.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
-const O=ctx.OKAD;process.stdout.write(JSON.stringify({exams:O.exams,topics:O.topics,theory:O.theory.map(c=>({nr:c.nr,title:c.title}))}));
+const O=ctx.OKAD;process.stdout.write(JSON.stringify({exams:O.exams,topics:O.topics,theory:O.theory,prediction:O.prediction}));
 """
 D = json.loads(subprocess.run(['node', '-e', JS], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
 TOPICS = D['topics']
@@ -327,12 +331,210 @@ def task_head(s, e, t):
     s.text(f"{e['title']} · Oppgave {t['nr']} ({t['weight']} %) · {t['title']}", F_TASK, fill=FILL_TASK)
 
 
-def build(fasit):
+# ---------- Eksamensboka: forside, formelark og lenker mellom maler og fasit ----------
+TOPIC_MAL = {'skatt': 'Mal WACC og skatt', 'kvm': 'Mal WACC og skatt', 'portefolje': 'Mal Portefølje', 'prosjekt': 'Mal Prosjekt', 'toprosjekt': 'Mal Prosjekt',
+             'folsomhet': 'Mal Prosjekt', 'payback': 'Mal Prosjekt', 'obligasjon': 'Mal Obligasjon', 'laan': 'Mal Lån', 'kortfin': 'Mal Lån', 'inflasjon': 'Mal Lån',
+             'levetid': 'Mal Levetid', 'rente': 'Mal Rente'}
+FILL_START = PatternFill('solid', fgColor='E2EFDA')
+
+
+def plain(h):
+    return norm(inline_children(BeautifulSoup(h or '', 'html.parser')))
+
+
+def task_mals(t):
+    out = []
+    for tp in t['topics'] + [x for p in t['parts'] for x in (p.get('topics') or [])]:
+        if TOPIC_MAL.get(tp) and TOPIC_MAL[tp] not in out:
+            out.append(TOPIC_MAL[tp])
+    return out
+
+
+def link_row(s, label, names, first=2):
+    """Én rad med lenker til andre faner i boka."""
+    r = s.r
+    s.ws.cell(r, first, label).font = F_MUTED
+    for k, name in enumerate(names):
+        c = s.ws.cell(r, first + 1 + 2 * k, name)
+        c.hyperlink, c.font = f"#'{name}'!A1", F_LINK
+    s.r += 1
+
+
+def build_start(s, mals):
+    s.raw.sheet_properties.tabColor = '1F4E78'
+    s.text('ØKAD 221 – eksamensbok', F_TITLE, height=26)
+    s.text('Maler med formler, formelark og fasit til eksamenssettene 2016–2025. Bredesen, Investering og finansiering (7. utg.). '
+           'Uoffisielt hjelpemiddel laget av øvingssiden.', F_MUTED)
+    s.blank()
+    s.text('Slik bruker du boka', F_SEC, height=20)
+    for k, line in enumerate([
+            'Lagre en kopi med nytt navn før du begynner (Fil → Lagre som). Da har du en urørt bok å gå tilbake til.',
+            'Finn oppgavetypen i tabellen under og åpne malen. Blå celler er inndata, grønne celler har et forslag som kan overskrives, gule celler er svar.',
+            'Hver mal står med tallene fra en eksamensoppgave, og fasiten står øverst i fanen. Se at malen viser fasiten før du bytter tallene.',
+            'Les oppgaven én gang til når svaret står der: riktig antall terminer, riktig fortegn, og bare relevante poster.',
+            'Trenger du en løst oppgave av samme type, ligger de i kapittelfanene, nyeste eksamen først. Lenken står øverst i hver mal.',
+            'Åpner Excel boka i beskyttet visning, velg «Aktiver redigering». Funksjonsnavnene vises på norsk (NNV, IR, AVDRAG, RENTE).']):
+        s.text(line, label=f'{k + 1}.')
+    s.blank()
+    s.text('Finn riktig mal', F_SEC, height=20)
+    spans = [(2, 2), (3, 3), (4, 4), (5, 6), (7, NCOL)]
+
+    def row(vals, head=False, link=None):
+        r = s.r
+        h = 1
+        for (a, z), v in zip(spans, vals):
+            c = s.ws.cell(r, a, v)
+            c.font, c.alignment = (F_BOLD if head else F_BASE), WRAP
+            for x in range(a, z + 1):
+                s.ws.cell(r, x).border = Border(top=THIN, bottom=THIN) if head else Border(bottom=Side(style='hair', color='BBBBBB'))
+                if head:
+                    s.ws.cell(r, x).fill = FILL_HEAD
+            if z > a:
+                s.ws.merge_cells(start_row=r, start_column=a, end_row=r, end_column=z)
+            h = max(h, lines(str(v), W['B'] if a == 2 else DATAW * (z - a + 1)))
+        if link:
+            c = s.ws.cell(r, 5)
+            c.hyperlink, c.font = f"#'{link}'!A1", F_LINK
+        s.ws.row_dimensions[r].height = max(15, h * 13)
+        s.r += 1
+
+    pct = lambda p: f'{round(p * 100)} %'
+    row(['Oppgavetype', 'Sannsynlig\ni 2026', 'Vekt', 'Mal', 'Hva malen gir'], True)
+    gir = {'Mal WACC og skatt': 'KVM, WACC, kontantstrøm etter skatt med saldoavskrivning og arbeidskapital, nåverdi, internrente, virkningen av salgsverdi',
+           'Mal Portefølje': 'Forventet avkastning, standardavvik, kovarians og korrelasjon fra kurser eller avkastninger, portefølje, minimum varians, risikofri plassering, tre aksjer, beta',
+           'Mal Prosjekt': 'Kontantstrøm før skatt, nåverdi, internrente, tilbakebetalingstid, kritiske verdier, to eller tre prosjekter, lik nåverdi, årskostnad',
+           'Mal Obligasjon': 'Spotrenter, terminrenter, kurs, durasjon, avkastning til forfall, ny kurs ved renteendring',
+           'Mal Lån': 'Annuitetslån, effektiv rente, restgjeld, over- og underkurs, serielån, realrente etter skatt, kassekreditt, leverandørkreditt, rentefri kreditt',
+           'Mal Levetid': 'Nåverdi og nåverdiannuitet for hver levetid, optimal levetid og utskiftingstid',
+           'Mal Rente': 'Nåverdi, sluttverdi, annuitet, evigvarende og voksende beløp, ujevn kontantstrøm som like årlige beløp'}
+    seen = []
+    for x in sorted(D['prediction']['slots'], key=lambda q: -q['prob']) + D['prediction'].get('jokers', []):
+        name = next((TOPIC_MAL[t] for t in x['topics'] if TOPIC_MAL.get(t)), None)
+        w = x.get('weight')
+        if not name:
+            row([x['title'], pct(x['prob']), '', 'Ingen mal', 'Se «Formler» (kapittel 13) og kapittelfanen'])
+            continue
+        row([x['title'], pct(x['prob']), f'{w[0]}–{w[1]} %' if w else 'deloppgave', name, gir[name] if name not in seen else 'Se raden over for denne malen'], link=name)
+        seen.append(name)
+    for m in mals:
+        if m.name not in seen:
+            row([m.title.split(': ', 1)[1].split(' (')[0].capitalize(), '', 'deloppgave', m.name, gir[m.name]], link=m.name)
+    s.text('Sannsynlighet og vekt er øvingssidens anslag ut fra eksamenssettene 2016–2025, ikke en fasit for 2026.', F_MUTED)
+    s.blank()
+    s.text('Resten av boka', F_SEC, height=20)
+    for name, what in [('Formler', 'Formler, fremgangsmåter, typiske feil og Excel-funksjoner for kapittel 1–13, og fellene som går igjen i eksamensoppgavene'),
+                       ('Oversikt', 'Fasit og løsning til alle eksamensoppgavene 2016–2025, én fane per kapittel'),
+                       ('Merknader', 'Feil og avvik i løsningsforslagene')]:
+        r = s.r
+        c = s.ws.cell(r, 2, name)
+        c.hyperlink, c.font = f"#'{name}'!A1", F_LINK
+        s.text(what, first=3)
+    s.blank()
+    s.text('Malene dekker ikke opsjoner (kapittel 13), leasing og factoring (kapittel 7) eller kredittvurdering (kapittel 12). Formlene står i «Formler». '
+           'Alle formler i malene er vanlige Excel-formler uten makroer, så de kan leses, kopieres og endres. Kontroller alltid svaret mot oppgaveteksten: '
+           'malen regner riktig bare når tallene og forutsetningene er de samme som i oppgaven.', F_MUTED)
+
+
+def build_formler(s):
+    s.raw.sheet_properties.tabColor = '7F6000'
+    s.text('Formler, fremgangsmåter og typiske feil', F_TITLE, height=26)
+    link_row(s, '', ['Start'], first=1)
+    s.blank()
+    s.text('Feller som går igjen i eksamensoppgavene', F_SEC, height=20)
+    for name, what, years in D['prediction'].get('traps', []):
+        r = s.r
+        s.ws.cell(r, 2, plain(name)).font = F_BOLD
+        s.ws.cell(r, 2).alignment = WRAP
+        s.text(f'{plain(what)} ({plain(years)})', first=3)
+        s.ws.row_dimensions[r].height = max(s.ws.row_dimensions[r].height, lines(plain(name), W['B']) * 13)
+    for c in D['theory']:
+        s.blank()
+        s.text(f"Kapittel {c['nr']}: {c['title']}", F_TASK, fill=FILL_TASK)
+        if c.get('formulas'):
+            s.text('Formler', F_BOLD)
+            for f in c['formulas']:
+                r = s.r
+                s.ws.cell(r, 2, plain(f['name'])).alignment = WRAP
+                s.ws.cell(r, 2).font = F_BASE
+                s.text(plain(f['html']), F_BOLD, first=3)
+                s.ws.row_dimensions[r].height = max(s.ws.row_dimensions[r].height, lines(plain(f['name']), W['B']) * 13)
+                if f.get('note'):
+                    s.text(plain(f['note']), F_MUTED, first=3)
+        for mt in c.get('methods') or []:
+            s.text(plain(mt['title']), F_BOLD)
+            for k, st in enumerate(mt['steps']):
+                s.text(plain(st), label=f'{k + 1}.')
+        if c.get('pitfalls'):
+            s.text('Typiske feil', F_BOLD)
+            for x in c['pitfalls']:
+                s.text('• ' + plain(x))
+        if c.get('excel'):
+            s.text('Excel-funksjoner', F_BOLD)
+            for x in c['excel']:
+                r = s.r
+                s.ws.cell(r, 2, plain(x['fn'])).font = F_BOLD
+                s.ws.cell(r, 2).alignment = WRAP
+                s.text(plain(x['use']), first=3)
+                s.ws.row_dimensions[r].height = max(s.ws.row_dimensions[r].height, lines(plain(x['fn']), W['B']) * 13)
+
+
+def cache_values(path):
+    """Regner ut formlene med LibreOffice og lagrer resultatene i filen, så tallene vises også i forhåndsvisning,
+    i beskyttet visning og i apper som ikke regner selv. Excel regner alt på nytt når boka åpnes for redigering."""
+    exe = shutil.which('soffice') or shutil.which('libreoffice')
+    if not exe:
+        print('LibreOffice finnes ikke: malene lagres uten utregnede verdier (Excel regner dem ut når boka åpnes).')
+        return False
+    tmp = tempfile.mkdtemp(prefix='okad-xl-')
+    subprocess.run([exe, '--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', tmp, path],
+                   check=True, capture_output=True, timeout=600, env=dict(os.environ, HOME=tmp))
+    from openpyxl import load_workbook
+    vals = load_workbook(os.path.join(tmp, os.path.basename(path)), data_only=True)
+    names = load_workbook(path).sheetnames
+    out = path + '.tmp'
+    n = 0
+    with zipfile.ZipFile(path) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            m = re.fullmatch(r'xl/worksheets/sheet(\d+)\.xml', item.filename)
+            if m:
+                ws = vals[names[int(m.group(1)) - 1]]
+
+                def fill(mm):
+                    nonlocal n
+                    v = ws[mm.group(1)].value
+                    n += 1
+                    if v is None or v == '':
+                        return f'<c r="{mm.group(1)}"{mm.group(2)} t="str"><f>{mm.group(3)}</f><v></v></c>'
+                    if isinstance(v, bool):
+                        return f'<c r="{mm.group(1)}"{mm.group(2)} t="b"><f>{mm.group(3)}</f><v>{int(v)}</v></c>'
+                    if isinstance(v, (int, float)):
+                        return f'<c r="{mm.group(1)}"{mm.group(2)}><f>{mm.group(3)}</f><v>{v!r}</v></c>'
+                    t = 'e' if str(v).startswith('#') else 'str'
+                    return f'<c r="{mm.group(1)}"{mm.group(2)} t="{t}"><f>{mm.group(3)}</f><v>{escape(str(v))}</v></c>'
+                data = re.sub(r'<c r="([A-Z]+\d+)"([^>]*)><f>(.*?)</f><v></v></c>', fill, data.decode('utf-8')).encode('utf-8')
+            zout.writestr(item, data)
+    os.replace(out, path)
+    shutil.rmtree(tmp, ignore_errors=True)
+    print(f'lagret utregnede verdier for {n} formler')
+    return True
+
+
+def build(fasit, exam=False):
     wb = Workbook()
-    ov = Sheet(wb.active)
+    if exam:
+        start = Sheet(wb.active)
+        start.ws.title = 'Start'
+        mals = MAL.build_mals(wb)
+        formler = Sheet(wb.create_sheet('Formler'))
+        ov = Sheet(wb.create_sheet('Oversikt'))
+    else:
+        ov = Sheet(wb.active)
     ov.ws.title = 'Oversikt'
     ov.text('ØKAD 221 – ' + ('fasit og løsningsforslag' if fasit else 'eksamensoppgaver per kapittel'), F_TITLE, height=26)
     ov.text('Bredesen, Investering og finansiering (7. utg.). Eksamenssettene 2016–2025 og kapitteloppgavene i læreboka, ordnet etter kapittel.', F_MUTED)
+    if exam:
+        link_row(ov, '', ['Start'], first=1)
     ov.blank()
     intro = [
         'Hver eksamensoppgave står samlet under det kapitlet tyngden ligger i, med ordrett tekst og tall fra eksamenssettet. Nyeste eksamen står først. '
@@ -381,6 +583,9 @@ def build(fasit):
         s.text(f'Kapittel {ch}: {TITLES[ch]}' + (' – fasit' if fasit else ''), F_TITLE, height=26)
         c = s.ws.cell(s.r, 2, '← Oversikt')
         c.hyperlink, c.font = "#'Oversikt'!A1", F_LINK
+        if exam:
+            c = s.ws.cell(s.r, 3, '← Start')
+            c.hyperlink, c.font = "#'Start'!A1", F_LINK
         s.r += 1
         s.blank()
         tk = tasks_for(ch)
@@ -390,6 +595,8 @@ def build(fasit):
         for e, t in tk:
             s.blank()
             task_head(s, e, t)
+            if exam and task_mals(t):
+                link_row(s, 'Mal:', task_mals(t))
             if not fasit:
                 s.html(t['text'])
                 for p in t['parts']:
@@ -498,30 +705,43 @@ def build(fasit):
         s.text('Merknader til løsningsforslagene', F_TITLE, height=26)
         c = s.ws.cell(s.r, 2, '← Oversikt')
         c.hyperlink, c.font = "#'Oversikt'!A1", F_LINK
+        if exam:
+            c = s.ws.cell(s.r, 3, '← Start')
+            c.hyperlink, c.font = "#'Start'!A1", F_LINK
         s.r += 1
         for e in EXAMS:
             if e.get('note'):
                 s.blank()
                 s.text(e['title'], F_TASK, fill=FILL_TASK)
                 s.html(e['note'])
+    if exam:
+        build_start(start, mals)
+        build_formler(formler)
     for w in wb.worksheets:
+        if w.title.startswith('Mal '):
+            continue
         for row in w.iter_rows():
             for c in row:
                 if c.value is not None and c.font.name != FONT:
                     c.font = F_BASE
+                if isinstance(c.value, str) and c.value.startswith('='):
+                    c.data_type = 's'  # tekst som begynner med likhetstegn (for eksempel «=AVDRAG(…) gir …») er ikke en formel
     return wb
 
 
 os.makedirs(OUT, exist_ok=True)
 files = {}
-for fasit, key, name in [(False, 'oppgaver', 'OKAD221_oppgaver.xlsx'), (True, 'fasit', 'OKAD221_fasit.xlsx')]:
-    build(fasit).save(os.path.join(OUT, name))
+for fasit, key, name in [(False, 'oppgaver', 'OKAD221_oppgaver.xlsx'), (True, 'fasit', 'OKAD221_fasit.xlsx'), (True, 'eksamen', 'OKAD221_eksamen.xlsx')]:
+    build(fasit, exam=(key == 'eksamen')).save(os.path.join(OUT, name))
+    if key == 'eksamen':
+        cache_values(os.path.join(OUT, name))
     files[key] = {'path': 'excel/' + name, 'kb': round(os.path.getsize(os.path.join(OUT, name)) / 1024)}
     print('skrev', name)
 
 # Liten datafil til nettsiden: filene, størrelsen og hva hver kapittelfane inneholder
-manifest = {'files': files, 'ch': {ch: {'exam': len(tasks_for(ch)), 'cross': len(cross_for(ch)), 'book': len(LF.get(ch, []))} for ch in range(1, 14)},
-            'tasks': {f"{e['id']}-{t['nr']}": main_chapter(t) for e in EXAMS for t in e['tasks']}}
+manifest = {'files': files, 'mals': [{'fane': b(Workbook()).name, 'eksempler': len(MAL.CASES[b(Workbook()).name])} for b in MAL.BUILDERS], 'ch': {ch: {'exam': len(tasks_for(ch)), 'cross': len(cross_for(ch)), 'book': len(LF.get(ch, []))} for ch in range(1, 14)},
+            'tasks': {f"{e['id']}-{t['nr']}": main_chapter(t) for e in EXAMS for t in e['tasks']},
+            'tmal': {f"{e['id']}-{t['nr']}": task_mals(t) for e in EXAMS for t in e['tasks'] if task_mals(t)}}
 with open(os.path.join(ROOT, 'js', 'data', 'excel.js'), 'w', encoding='utf-8') as f:
     f.write('/* Laget av tools/excel.py. Ikke rediger for hånd. Excel-arbeidsbøkene i excel/ og hva hver kapittelfane inneholder. */\n')
     f.write("(function (root) { 'use strict'; const O = (root.OKAD = root.OKAD || {}); O.excel = " + json.dumps(manifest, ensure_ascii=False) + '; })(typeof globalThis !== \'undefined\' ? globalThis : this);\n')
