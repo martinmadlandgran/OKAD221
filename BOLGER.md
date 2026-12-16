@@ -50,6 +50,7 @@ Arbeidet gjøres i bølger. Etter hver bølge rapporterer Claude i dette formate
 | 28 | Eksamensboka: Excel-fil med sju maler som regner, formelark og fasit, kontrollert mot 30 oppgaver | Ferdig |
 | 29 | «Kjenn igjen oppgaven»: quiz med ordrett eksamenstekst, oppgavetype for hele oppgaver og grep for delspørsmål | Ferdig |
 | 30 | Gjennomgang av «Kjenn igjen oppgaven» og eksamensboka: lenke rett til oppgaven, to feilsvar som kunne forsvares, feilverdier og advarsler i malene | Ferdig |
+| 31 | «Feller i teksten»: 13 eksamenstekster der man merker opplysningene som ikke skal med i kontantstrømmen | Ferdig |
 
 ## Bølge 4: faglig kvalitetssikring (ferdig)
 
@@ -813,7 +814,61 @@ Observert, ikke endret: lastes siden på nytt midt i en runde, eller brukes tilb
 
 Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål, gyldig merking av 36 hele oppgaver og 122 delspørsmål, 33 feilgrep), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `python3 tools/excel_check.py` OK (32 eksempler, 263 kontrolltall, 7 tomme faner, 7 tilfeller utenfor grensene, 0 avvik), `tools/e2e.js` 918 bestått.
 
+## Bølge 31: «Feller i teksten» (ferdig)
+
+Ønske fra eier: en del i «Kjenn igjen oppgaven» der man peker ut opplysningene som ikke skal med i kontantstrømmen.
+
+Hva det er:
+
+- En egen runde på `#/kjenn/feller`, tredje valg på startsiden til «Kjenn igjen oppgaven». Den viser en hel oppgavetekst ordrett, uten tittel, kapittel eller merknader. Opplysningene som kan merkes, har prikket grønn strek. Du merker dem som ikke skal inn som beløp i kontantstrømmen, og trykker på Sjekk under teksten.
+- **13 tekster** fra eksamen 2016–2025: 2025 oppgave 1 og 5, 2024 oppgave 1 og 4, 2023 oppgave 4, 2022 oppgave 1, 2021 oppgave 4, 2020 oppgave 4, 2019 oppgave 3, 2018 oppgave 4, 2017 oppgave 2, og 2016 oppgave 2 og 3. Til sammen 66 merkbare opplysninger. 20 er feller, og 46 skal med.
+- **Fem typer feller:** sunk cost (utviklingskostnader, en markedsanalyse det er skrevet kontrakt på, det den gamle maskinen kostet), fordelte felleskostnader, avskrivninger, det bedriften har uansett (dagens salg, dagens faste kostnader, lønnen til en som allerede er ansatt), og verdier bedriften ikke får betalt for (anlegget som grunneieren overtar gratis i 2017).
+- **Fem typer som skal med**, og som er der for at det ikke skal lønne seg å merke alt: alternativkostnad (tapt leie), virkning på andre produkter, merkostnad, arbeidskapital, og investering og salgsverdi.
+- **Etter svaret:** fasiten er markert i teksten med gul tusj. Det du merket riktig, er strøket ut. En felle du overså, og en opplysning du merket som skal med, får egen merknad i teksten. Under står hver felle sitert, med typen og forklaringen for akkurat den opplysningen, med tall fra løsningsforslaget. «Skal med» viser det du merket feil, og alltid alternativkostnader og virkninger på andre produkter, fordi de lett utelates. Nederst står malen i eksamensboka og lenke rett til oppgaven i ny fane.
+- **Riktig** betyr at alle fellene er merket, og ingenting annet. Feil svar kommer igjen i senere runder til det er riktig, som resten av quizen.
+- **Runder:** fem tekster, fordi hver tekst er en hel oppgave. Høyst tre er repetisjon. Venter nesten alle på repetisjon, fylles runden opp med flere av dem. Blandet runde tar ikke med disse lange tekstene. «Repeter» tar med alt som venter.
+- **Kjennetegnene samlet** har fått en del om fellene: regelen for hver type, og hvilke ord i teksten den kjennes på.
+
+Når noe går galt:
+
+- Tomt svar rettes ikke. Siden sier at teksten har minst én opplysning som ikke skal med, og flytter fokus til den første opplysningen.
+- En tekst der et utdrag ikke finnes nøyaktig én gang i oppgaveteksten (for eksempel etter en endring i eksamensdataene), tas ikke med i runden. `check.js` sier fra.
+- Mangler merkingen for feller i datafilen (eldre fil i mellomlageret), vises startsiden som før, og lenken til runden gir en forklaring og en vei tilbake.
+- Fremdrift lagret før denne bølgen leses uten feil. Svarene på fellene telles for seg, er med når fremdriften flyttes, og slås sammen idempotent.
+- Hver opplysning er en avkrysningsboks med teksten som etikett, så den virker med tastatur (mellomrom merker) og skjermleser. I 320 px er hver opplysning minst 24 px høy å trykke på. Linjeavstanden i teksten er økt for det.
+
+Valg jeg har tatt i fasiten, som eier bør vite om:
+
+- Et beløp som bare brukes til å regne ut en endring («Faste kostnader i dag er 500 000 årlig»), regnes som noe som ikke skal med. Opplysningen om det nye nivået («vil øke til 1 000 000 årlig») skal med, og forklaringen sier at det er økningen som går inn. Hjelpeteksten over teksten sier dette.
+- I 2024 oppgave 4 og 2016 oppgave 3 står hele det fordelte beløpet først, og så andelen prosjektet skaper. Bare opplysningen om andelen kan merkes (skal med), fordi «skal med eller ikke» ikke har ett svar for hele beløpet.
+- I 2025 oppgave 5 regnes tapt salg av det eksisterende produktet som noe som skal med. Løsningsforslaget har det ikke med, men det bygger på en annen variant av oppgaven (se merknaden i eksamenssettet). Forklaringen sier dette.
+- Skattesats, saldosats og avkastningskrav kan ikke merkes. De er ikke beløp i kontantstrømmen, men de er heller ikke feller.
+
+Hvordan det er bygget:
+
+- `js/data/kjenn.js` har `fellerTyper` (navn, regel, ord i teksten, og om typen er en felle) og `feller` (for hver oppgave: ordrette utdrag med type og forklaring). Teksten hentes fra eksamensdataene, så runden viser det samme som eksamenssiden.
+- Fremdriften ligger i `kj.f` ved siden av `kj.t` og `kj.d`, og repetisjonen i samme liste med id-er som `f:2025-5`.
+- Versjonsnummeret er økt til `?v=32`.
+
+Feil funnet underveis: den første fulle testkjøringen stoppet fordi en linje i rundeoppsettet var satt inn mellom en `if` og dens `else`. Da fikk rundene «Hele oppgaver», «Delspørsmål» og «Feller i teksten» blandet innhold. Feilen var i denne bølgens egen kode og kom aldri ut. Kontrollen av rundenes sammensetning fra bølge 29 og den nye for fellene dekker den.
+
+Kontroll i `check.js`: hvert utdrag finnes nøyaktig én gang i ett avsnitt eller én tabellcelle, utdragene overlapper ikke, typen finnes og har navn, regel og ord, hver opplysning har forklaring, hver tekst har minst én felle og minst to opplysninger som skal med, og hver type er i bruk.
+
+Kontroller i `e2e.js` (34 nye):
+
+- Startsiden i 320 og 1200 px: raden med antall tekster, oversikten over typene, og at en runde har fem tekster med spørsmålet over teksten.
+- Alle 13 tekstene én for én i 320 px: hver opplysning ordrett som avkrysningsboks med prikket strek, ingen tittel eller merknad, minst 24 px å trykke på, tomt svar, riktig svar med gul tusj, låst tekst, forklaring per felle, mal og lenke, og ingen sidelengs rulling.
+- Feil svar på alle 13: oversette feller, det som ble merket og skal med, telleren, repetisjonen og resultatsiden.
+- Rundene: tre repetisjoner og to nye, oppfylling når alt venter, blandet runde uten de lange tekstene, og ekte trykk på teksten som merker og fjerner merket.
+- Flytting av fremdrift, ugyldige tall og ukjente tekster i filen, og fremdrift lagret før bølgen.
+- Tastatur med synlig fokus, kontrast i mørkt tema, og siden uten merkingen for feller.
+
+Test etter bølgen: `node tools/check.js 3000` OK (45 generatorer, 258 gyldige quizspørsmål, 13 tekster med 20 feller og 46 opplysninger som skal med, gyldig merking av 36 hele oppgaver og 122 delspørsmål), `node tools/verify.js 1000` OK (217 kontrolltall, 129 000 tallsvar, 0 avvik), `python3 tools/excel_check.py` OK (uendret, 0 avvik), `tools/e2e.js` 952 bestått.
+
 ## Åpne punkter
+
+- Fasiten i «Feller i teksten» er satt av Claude ut fra løsningsforslagene, med de fire valgene som står under bølge 31. Den er ikke sett på av en fagperson. Mener eier at en opplysning er merket feil, flyttes den til en annen type i `feller` i `js/data/kjenn.js`, eller tas ut.
+- Spørsmål fra bølge 30 som ikke er besvart: om en quizrunde skal overleve at siden lastes på nytt (anbefalt: nei, svarene er lagret), og om malene i eksamensboka skal regne mer enn 10 år (anbefalt: nei, advarselen holder).
 
 - Svaralternativene i «Kjenn igjen oppgaven» er skrevet og merket av Claude ut fra oppgavetekstene og løsningsforslagene. At hvert feilsvar faktisk er feil for hvert delspørsmål, er lest gjennom, men ikke kontrollert av en fagperson. Finner eier et spørsmål der to svar kan forsvares, tas feilsvaret ut av `lik` for det grepet. Bølge 30 fant og rettet to slike ved ny gjennomlesing. Punktet står til en fagperson har sett på dem.
 
@@ -831,17 +886,17 @@ Avgjort av eier etter bølge 6: de fire nye typene holdes utenfor prøveeksamene
 
 ## Neste bølge (forslag)
 
-De to utvidelsene av «Kjenn igjen oppgaven» står fortsatt: spørsmål laget av oppgavegeneratorene, så typene som ikke har vært gitt (opsjoner, leasing, factoring, kredittpolitikk) også kan øves, og «feller i teksten», der man skal peke ut opplysningene som ikke skal med i kontantstrømmen. Den første gir mest nytt innhold. Meldingen under har tre valg i punkt 1. Stryk de to som ikke gjelder. Står alle tre igjen, spør Claude hva bølgen skal inneholde.
+Den andre utvidelsen av «Kjenn igjen oppgaven» står igjen: spørsmål laget av oppgavegeneratorene, så oppgavetypene som ikke har vært gitt på eksamen (opsjoner, leasing, factoring, kredittpolitikk), også kan øves. Generatorene kan også gi flere tekster til «Feller i teksten» med nye tall, siden de 13 eksamenstekstene kan læres utenat. Meldingen under har tre valg i punkt 1. Stryk de to som ikke gjelder. Står alle tre igjen, spør Claude hva bølgen skal inneholde.
 
 ## Melding for neste bølge (kopier inn i ny chat)
 
 ```text
-Kjør bølge 31 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
+Kjør bølge 32 i ØKAD 221-øvingssiden. Les BOLGER.md og README.md først, og følg føringene der (norsk bokmål, utformingsreglene, kontrollspørsmålet for alt nytt, rapportformatet med seks punkter).
 
-Innhold i bølge 31 (behold ett av valgene i punkt 1):
-1a. Rett det jeg har funnet i bruk av siden eller eksamensboka (side eller fane, hva jeg gjorde og hva som skjedde): <funn>.
+Innhold i bølge 32 (behold ett av valgene i punkt 1):
+1a. Rett det jeg har funnet i bruk av «Feller i teksten», resten av siden eller eksamensboka (side eller fane, hva jeg gjorde og hva som skjedde): <funn>.
 1b. Utvid «Kjenn igjen oppgaven» med spørsmål laget av oppgavegeneratorene, så oppgavetypene som ikke har vært gitt på eksamen (opsjoner, leasing, factoring, kredittpolitikk), også kan øves. Teksten skal være generatorens oppgavetekst uten tittel og hint, og hvert spørsmål skal ha merkede signalord og forklaring som i dag.
-1c. Lag «feller i teksten» i «Kjenn igjen oppgaven»: vis en eksamenstekst og la meg peke ut opplysningene som ikke skal med i kontantstrømmen (sunk cost, fordelte felleskostnader, avskrivninger), med forklaring etterpå.
+1c. Lag flere tekster til «Feller i teksten» med oppgavegeneratorene, så fellene kommer i nye tekster med nye tall og ikke kan læres utenat.
 2. Endres merkingen i js/data/kjenn.js: kjør node tools/check.js 3000. Endres malene: legg til et eksempel i CASES (og et tilfelle i VARSLER for en ny grense) i tools/excel_mal.py, kjør python3 tools/excel.py og python3 tools/excel_check.py.
 3. Øk versjonsnummeret (?v=) i index.html hvis JS eller CSS endres, oppdater tools/e2e.js og kjør check.js 3000, verify.js 1000 og e2e.js før du rapporterer.
 

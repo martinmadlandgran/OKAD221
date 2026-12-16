@@ -98,7 +98,7 @@
 
   // ---------- Lagring (med tydelig beskjed hvis den ikke virker) ----------
   const KEY = 'okad221:v1';
-  const kjBlank = () => ({ t: { n: 0, ok: 0 }, d: { n: 0, ok: 0 }, miss: {} });
+  const kjBlank = () => ({ t: { n: 0, ok: 0 }, d: { n: 0, ok: 0 }, f: { n: 0, ok: 0 }, miss: {} });
   const blank = () => ({ gen: {}, exam: {}, quiz: {}, qmiss: {}, kj: kjBlank(), mock: null, mockLog: [], examDate: '' });
   let S = blank(), storageOk = true;
   const notice = (msg) => { const el = $('#notice'); el.hidden = !msg; el.textContent = msg || ''; };
@@ -156,20 +156,24 @@
   const isInt = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
   const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
   // ---------- Kjenn igjen oppgaven: ordrett eksamenstekst → oppgavetype (hele oppgaven) eller grep (delspørsmål) ----------
-  // Spørsmålene lages av eksamensdataene og merkingen i js/data/kjenn.js. id er 't:2025-1' (hel oppgave) eller 'd:2025-1a' (delspørsmål).
-  // S.kj = { t: { n, ok }, d: { n, ok }, miss: { id: { t: sist feil (ms), n: antall feil } } }
+  // Spørsmålene lages av eksamensdataene og merkingen i js/data/kjenn.js. id er 't:2025-1' (hel oppgave), 'd:2025-1a' (delspørsmål) eller 'f:2025-1' (feller i teksten).
+  // S.kj = { t: { n, ok }, d: { n, ok }, f: { n, ok }, miss: { id: { t: sist feil (ms), n: antall feil } } }
   const KJ = O.kjenn, kjItems = [], kjById = {};
   if (KJ) {
     const at = (k) => { const m = /^(\d{4})-(\d+)([a-z]?)$/.exec(k), e = m && O.exams.find((x) => String(x.id) === m[1]), t = e && e.tasks.find((x) => String(x.nr) === m[2]), p = t && m[3] ? t.parts.find((x) => x.label === m[3]) : null; return t && (!m[3] || p) ? { e, t, p } : null; };
     Object.keys(KJ.oppgaver).forEach((k) => { const f = at(k), T = KJ.typer[KJ.oppgaver[k]]; if (f && T && T.sig) kjItems.push({ id: 't:' + k, kind: 't', e: f.e, t: f.t, key: KJ.oppgaver[k] }); });
     Object.keys(KJ.deler).forEach((k) => { const f = at(k), G = KJ.grep[KJ.deler[k]]; if (f && f.p && G && G.lik) kjItems.push({ id: 'd:' + k, kind: 'd', e: f.e, t: f.t, p: f.p, key: KJ.deler[k] }); });
+    // Feller i teksten: bare tekster der hver opplysning finnes nøyaktig én gang, i ett avsnitt eller én tabellcelle, og typen er kjent.
+    const segs = (h) => String(h || '').replace(/<(span|p) class="muted small">.*?<\/\1>/g, '').replace(/\u00a0|&nbsp;/g, ' ').split(/<[^>]+>/);
+    Object.keys(KJ.feller || {}).forEach((k) => { const f = at(k), L = KJ.feller[k], FT = KJ.fellerTyper || {}; if (!f || !Array.isArray(L)) return; const sg = segs(f.t.text);
+      if (L.every((x) => x && FT[x.k] && typeof x.t === 'string' && x.t && sg.reduce((n, g) => n + g.split(x.t).length - 1, 0) === 1) && L.some((x) => FT[x.k].ut) && L.some((x) => !FT[x.k].ut)) kjItems.push({ id: 'f:' + k, kind: 'f', e: f.e, t: f.t, key: k, items: L }); });
     kjItems.forEach((x) => { kjById[x.id] = x; });
   }
   /** Renser lagrede svar fra «Kjenn igjen oppgaven». Spørsmål som ikke finnes lenger, tas ut av repetisjonen. */
   const kjClean = (x) => {
     const out = kjBlank(); if (!isObj(x)) return out;
-    ['t', 'd'].forEach((k) => { const v = x[k]; if (isObj(v) && isInt(v.n, 0, 1e7) && isInt(v.ok, 0, 1e7)) out[k] = { n: v.n, ok: Math.min(v.ok, v.n) }; });
-    if (isObj(x.miss)) Object.keys(x.miss).slice(0, QMISSMAX).forEach((k) => { const v = x.miss[k]; if ((!KJ || kjById[k]) && /^[td]:\d{4}-\d{1,2}[a-z]?$/.test(k) && isObj(v) && Number.isFinite(v.t) && v.t > 0 && isInt(v.n, 1, 1e6)) out.miss[k] = { t: v.t, n: v.n }; });
+    ['t', 'd', 'f'].forEach((k) => { const v = x[k]; if (isObj(v) && isInt(v.n, 0, 1e7) && isInt(v.ok, 0, 1e7)) out[k] = { n: v.n, ok: Math.min(v.ok, v.n) }; });
+    if (isObj(x.miss)) Object.keys(x.miss).slice(0, QMISSMAX).forEach((k) => { const v = x.miss[k]; if ((!KJ || kjById[k]) && /^([td]:\d{4}-\d{1,2}[a-z]?|f:\d{4}-\d{1,2})$/.test(k) && isObj(v) && Number.isFinite(v.t) && v.t > 0 && isInt(v.n, 1, 1e6)) out.miss[k] = { t: v.t, n: v.n }; });
     return out;
   };
   S.kj = kjClean(S.kj);
@@ -230,7 +234,7 @@
     tried: U.sum(Object.values(st.gen).map((g) => g.tried)), types: Object.values(st.gen).filter((g) => g.tried > 0).length,
     exam: Object.values(st.exam).filter(Boolean).length, quiz: U.sum(Object.values(st.quiz).map((q) => q.n)), mocks: (st.mockLog || []).length, open: !!st.mock,
     review: U.sum(Object.values(st.gen).map((g) => (g.miss ? g.miss.length : 0))), qreview: Object.keys(st.qmiss || {}).length,
-    kj: st.kj ? st.kj.t.n + st.kj.d.n : 0, kjreview: st.kj ? Object.keys(st.kj.miss).length : 0,
+    kj: st.kj ? st.kj.t.n + st.kj.d.n + (st.kj.f ? st.kj.f.n : 0) : 0, kjreview: st.kj ? Object.keys(st.kj.miss).length : 0,
   });
   const isEmptyProgress = (st) => { const x = progressSummary(st); return !x.tried && !x.exam && !x.quiz && !x.qreview && !x.kj && !x.kjreview && !x.mocks && !x.open && !st.examDate; };
   /** Slår sammen to tilstander. Idempotent: samme fil to ganger gir samme resultat. */
@@ -256,7 +260,7 @@
     new Set(Object.keys(qa).concat(Object.keys(qb))).forEach((k) => { const x = qa[k], y = qb[k]; out.qmiss[k] = !x ? { t: y.t, n: y.n } : !y ? { t: x.t, n: x.n } : { t: Math.max(x.t, y.t), n: Math.max(x.n, y.n) }; });
     // Kjenn igjen oppgaven: tallene fra enheten med flest svar, og et spørsmål som venter på én av enhetene, venter etterpå.
     const ka = a.kj || kjBlank(), kb = b.kj || kjBlank();
-    ['t', 'd'].forEach((k) => { const x = ka[k], y = kb[k], best = y.n > x.n || (y.n === x.n && y.ok > x.ok) ? y : x; out.kj[k] = { n: best.n, ok: best.ok }; });
+    ['t', 'd', 'f'].forEach((k) => { const x = ka[k] || { n: 0, ok: 0 }, y = kb[k] || { n: 0, ok: 0 }, best = y.n > x.n || (y.n === x.n && y.ok > x.ok) ? y : x; out.kj[k] = { n: best.n, ok: best.ok }; });
     new Set(Object.keys(ka.miss).concat(Object.keys(kb.miss))).forEach((k) => { const x = ka.miss[k], y = kb.miss[k]; out.kj.miss[k] = !x ? { t: y.t, n: y.n } : !y ? { t: x.t, n: x.n } : { t: Math.max(x.t, y.t), n: Math.max(x.n, y.n) }; });
     const key = (x) => [x.t || '', x.date, x.score, x.min].join('|'), seen = new Set((a.mockLog || []).map(key));
     out.mockLog = (a.mockLog || []).concat((b.mockLog || []).filter((x) => !seen.has(key(x))));
@@ -904,7 +908,22 @@
     });
     return hits;
   };
-  const kjSrc = (it) => `Eksamen ${it.e.year}, oppgave ${it.t.nr}${it.kind === 't' ? '' : it.p.label}`;
+  const kjSrc = (it) => `Eksamen ${it.e.year}, oppgave ${it.t.nr}${it.p ? it.p.label : ''}`;
+  /** Gjør opplysningene i en oppgavetekst merkbare: hvert utdrag blir en avkrysningsboks der teksten er etiketten. Gir antall utdrag som ble funnet. */
+  const kjWrap = (el, items) => {
+    let n = 0;
+    items.forEach((x, i) => {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t;
+      while ((t = w.nextNode())) {
+        if (t.parentNode.closest('.felle')) continue;
+        const at = t.data.replace(/\u00a0/g, ' ').indexOf(x.t); if (at < 0) continue;
+        const mid = t.splitText(at); mid.splitText(x.t.length);
+        const lab = document.createElement('label'), inp = document.createElement('input'), sp = document.createElement('span');
+        lab.className = 'felle'; inp.type = 'checkbox'; inp.className = 'sr'; inp.dataset.i = i; mid.replaceWith(lab); sp.append(mid); lab.append(inp, sp); n++; break;
+      }
+    });
+    return n;
+  };
   const kjStat = (k) => { const s = S.kj[k], dn = kjDue(k).length; return `${s.n ? `<b>${Math.round(s.ok / s.n * 100)} %</b> riktig av ${s.n} · ` : ''}${dn ? `<b>${dn}</b> å repetere · ` : ''}${kjItems.filter((x) => x.kind === k).length} spørsmål`; };
   routes.kjenn = (mode) => {
     setTitle('Kjenn igjen oppgaven');
@@ -912,8 +931,9 @@
       view.innerHTML = '<div class="crumbs"><a href="#/quiz">Quiz</a> › Kjenn igjen oppgaven</div><h1>Kjenn igjen oppgaven</h1><div class="empty"><h2>Spørsmålene ble ikke lastet</h2><p>Nettleseren fikk ikke hentet filen med spørsmålene. Det skjer oftest rett etter en oppdatering, eller når en innholdsblokker stopper filen. Last siden på nytt.</p><p class="row"><button class="btn primary" type="button" id="reload">Last siden på nytt</button><a class="btn" href="#/quiz">Til quizen</a></p></div>';
       $('#reload').onclick = () => location.reload(); return;
     }
-    const MODES = { blandet: 'Blandet', oppgaver: 'Hele oppgaver', deler: 'Delspørsmål', repeter: 'Repeter' };
-    const nT = kjItems.filter((x) => x.kind === 't').length, nD = kjItems.length - nT, answered = S.kj.t.n + S.kj.d.n;
+    const MODES = Object.assign({ blandet: 'Blandet', oppgaver: 'Hele oppgaver', deler: 'Delspørsmål' }, kjItems.some((x) => x.kind === 'f') ? { feller: 'Feller i teksten' } : {}, { repeter: 'Repeter' });
+    const nT = kjItems.filter((x) => x.kind === 't').length, nD = kjItems.filter((x) => x.kind === 'd').length, nF = kjItems.filter((x) => x.kind === 'f').length, answered = S.kj.t.n + S.kj.d.n + S.kj.f.n;
+    const FT = KJ.fellerTyper || {};
     const tKeys = Object.keys(KJ.typer).filter((k) => KJ.typer[k].sig), gKeys = Object.keys(KJ.grep).filter((k) => KJ.grep[k].lik);
     if (!mode) {
       const due = kjDue(''), ys = years();
@@ -922,17 +942,21 @@
         `<p class="small">I eksamensboka: ${esc(T.mal)}.${T.ov && O.genById[T.ov] ? ` <a href="#/oving/${T.ov}">Øv på typen med nye tall</a>.` : ''}</p>` +
         (gs.length ? `<h4>Delspørsmålene</h4><ul class="keypoints">${gs.map((g) => `<li><b>Når ${esc(KJ.grep[g].naar)}:</b><br>${esc(KJ.grep[g].gjor)}. <span class="small muted">${esc(KJ.grep[g].mal)}</span></li>`).join('')}</ul>` : '') + '</div></details>'; };
       view.innerHTML = '<div class="crumbs"><a href="#/quiz">Quiz</a> › Kjenn igjen oppgaven</div><h1>Kjenn igjen oppgaven</h1>' +
-        '<p class="lead">Du får eksamenstekst ordrett, uten tittel, kapittel eller hint. Velg hvilken oppgavetype det er, eller hva delspørsmålet ber deg om å gjøre. Etterpå markeres ordene som avslører det, og du ser hvilken mal i eksamensboka som passer.</p>' +
+        `<p class="lead">Du får eksamenstekst ordrett, uten tittel, kapittel eller hint. Velg hvilken oppgavetype det er, eller hva delspørsmålet ber deg om å gjøre${nF ? ', eller merk opplysningene som ikke skal med i kontantstrømmen' : ''}. Etterpå markeres ordene som avslører det, og du ser hvilken mal i eksamensboka som passer.</p>` +
         (due.length ? `<div class="callout warn" id="kjdue"><p><b>${due.length} spørsmål du har svart feil på</b> kommer igjen i de neste rundene, høyst ${QREP} per runde, til du svarer riktig.</p><p><a class="btn" href="#/kjenn/repeter">Repeter bare ${due.length === 1 ? 'dette' : 'disse'} (${due.length})</a></p></div>`
           : `<p class="small muted" style="max-width:68ch">${answered ? 'Ingen spørsmål venter på repetisjon. ' : ''}Svarer du feil, kommer spørsmålet igjen i senere runder til du svarer riktig.</p>`) +
         '<p><a class="btn primary big" href="#/kjenn/blandet">Start blandet runde</a></p><h2>Eller velg</h2><ul class="rows">' +
         `<li><a class="rowlink" href="#/kjenn/oppgaver"><span class="rl-title">Hele oppgaver: hvilken oppgavetype?</span><span class="rl-sub">${nT} oppgavetekster fra eksamen ${ys[0]}–${ys[ys.length - 1]}, uten delspørsmålene. ${tKeys.length} oppgavetyper.</span><span class="rl-meta">${kjStat('t')}</span></a></li>` +
-        `<li><a class="rowlink" href="#/kjenn/deler"><span class="rl-title">Delspørsmål: hva skal du gjøre?</span><span class="rl-sub">${nD} delspørsmål slik de er formulert på eksamen. ${gKeys.length} fremgangsmåter.</span><span class="rl-meta">${kjStat('d')}</span></a></li></ul>` +
-        `<h2 id="kjopp">Kjennetegnene samlet</h2><p class="small muted" style="max-width:68ch">Til å slå opp i: hva som avslører hver oppgavetype, og hva formuleringene i delspørsmålene ber deg om å gjøre.</p>${Object.keys(KJ.typer).map(group).join('')}`;
+        `<li><a class="rowlink" href="#/kjenn/deler"><span class="rl-title">Delspørsmål: hva skal du gjøre?</span><span class="rl-sub">${nD} delspørsmål slik de er formulert på eksamen. ${gKeys.length} fremgangsmåter.</span><span class="rl-meta">${kjStat('d')}</span></a></li>` +
+        (nF ? `<li><a class="rowlink" href="#/kjenn/feller" id="kjfrow"><span class="rl-title">Feller i teksten: hva skal ikke med?</span><span class="rl-sub">${nF} oppgavetekster med opplysninger som ikke hører hjemme i kontantstrømmen: sunk cost, fordelte felleskostnader, avskrivninger og det bedriften har uansett. Du merker dem i teksten.</span><span class="rl-meta">${kjStat('f')}</span></a></li>` : '') + '</ul>' +
+        `<h2 id="kjopp">Kjennetegnene samlet</h2><p class="small muted" style="max-width:68ch">Til å slå opp i: hva som avslører hver oppgavetype, og hva formuleringene i delspørsmålene ber deg om å gjøre.</p>${Object.keys(KJ.typer).map(group).join('')}` +
+        (nF ? `<details id="kjfopp"><summary>Feller i teksten: hva som ikke skal med i kontantstrømmen</summary><div class="inner"><p>Kontantstrømmen skal bare ha med det som blir annerledes fordi prosjektet starter, og bare beløp som faktisk betales. Spør for hver opplysning: betales dette, og betales det bare hvis prosjektet starter?</p>` +
+          `<h4>Skal ikke med</h4><ul class="keypoints">${Object.keys(FT).filter((k) => FT[k].ut).map((k) => `<li><b>${esc(FT[k].navn)}:</b> ${esc(FT[k].regel)}<br><span class="small muted">Kjennes på: ${esc(FT[k].ord)}.</span></li>`).join('')}</ul>` +
+          `<h4>Skal med, selv om det er lett å utelate</h4><ul class="keypoints">${Object.keys(FT).filter((k) => !FT[k].ut).map((k) => `<li><b>${esc(FT[k].navn)}:</b> ${esc(FT[k].regel)}<br><span class="small muted">Kjennes på: ${esc(FT[k].ord)}.</span></li>`).join('')}</ul></div></details>` : '');
       return;
     }
     if (!MODES[mode]) return notFound('runden', 'kjenn', 'Til Kjenn igjen oppgaven');
-    const R0 = U.rng(U.newSeed()), kind = mode === 'oppgaver' ? 't' : mode === 'deler' ? 'd' : '';
+    const R0 = U.rng(U.newSeed()), kind = mode === 'oppgaver' ? 't' : mode === 'deler' ? 'd' : mode === 'feller' ? 'f' : '';
     // Variasjon: høyst `cap` spørsmål av samme type eller grep i en runde.
     const take = (list, n, cap) => { const cnt = {}, out = []; for (const x of list) { if (out.length >= n) break; if ((cnt[x.key] || 0) >= cap) continue; cnt[x.key] = (cnt[x.key] || 0) + 1; out.push(x); } return out; };
     const fresh = (k) => R0.shuffle(kjItems.filter((x) => x.kind === k && !S.kj.miss[x.id]));
@@ -940,10 +964,13 @@
     let pool;
     if (mode === 'repeter') pool = kjDue('').slice(0, 10);
     else {
-      const rep = kjDue(kind).slice(0, QREP), need = 10 - rep.length;
+      // En runde med feller har fem tekster, fordi hver tekst er en hel oppgave. Blandet runde repeterer bare de korte spørsmålene.
+      const size = kind === 'f' ? 5 : 10, rep = kjDue(kind).filter((x) => kind || x.kind !== 'f').slice(0, kind === 'f' ? 3 : QREP), need = size - rep.length;
       let other;
       if (kind) other = take(fresh(kind), need, 2);
       else { const T = take(fresh('t'), Math.min(need, Math.max(0, 3 - rep.filter((x) => x.kind === 't').length)), 1); other = T.concat(take(fresh('d'), need - T.length, 2)); }
+      // Venter nesten alle tekstene med feller på repetisjon, fylles runden opp med flere av dem.
+      if (kind === 'f' && other.length < need) other = other.concat(kjDue('f').slice(rep.length, rep.length + need - other.length));
       pool = R0.shuffle(rep.concat(other));
     }
     const crumbs = `<div class="crumbs"><a href="#/quiz">Quiz</a> › <a href="#/kjenn">Kjenn igjen oppgaven</a> › ${MODES[mode]}</div>`;
@@ -954,18 +981,61 @@
       return;
     }
     const wasDue = new Set(pool.filter((x) => S.kj.miss[x.id]).map((x) => x.id));
-    let i = 0, right = 0, cleared = 0; const missed = [];
-    const show = () => {
+    let i = 0, right = 0, cleared = 0, show; const missed = [];
+    // Feller i teksten: hele oppgaveteksten, der opplysningene kan merkes. Riktig er å merke alle fellene og ingenting annet.
+    const showFeller = (it) => {
+      const isRep = wasDue.has(it.id), m0 = S.kj.miss[it.id], nUt = it.items.filter((x) => FT[x.k].ut).length, T0 = KJ.typer[KJ.oppgaver[it.key]];
+      view.innerHTML = crumbs +
+        `<p class="eyebrow" id="kjhead" tabindex="-1">Spørsmål ${i + 1} av ${pool.length} · feller i teksten${isRep ? ' · <span class="tag warm">Repetisjon</span>' : ''}</p><div class="progress" aria-hidden="true"><i style="width:${i / pool.length * 100}%"></i></div>` +
+        `<h2 style="border:0;margin-top:.6em" id="qq" tabindex="-1">Hvilke opplysninger skal ikke med i prosjektets kontantstrøm?</h2>` +
+        `<p class="small" id="fhelp" style="max-width:68ch">Opplysningene med prikket strek kan merkes. Merk dem som ikke skal inn som beløp i kontantstrømmen, og trykk på Sjekk under teksten. Et beløp som bare brukes til å regne ut en endring, merkes også.</p>` +
+        (isRep && m0 ? `<p class="small muted" id="kjrep">Du har svart feil på dette spørsmålet ${m0.n > 1 ? m0.n + ' ganger' : 'før'}.</p>` : '') +
+        `<div id="kjq"><div class="task-text feller" id="kjtext" role="group" aria-labelledby="qq" aria-describedby="fhelp">${kjHtml(it.t.text)}</div></div>` +
+        `<p class="row" id="frow"><button class="btn primary" type="button" id="fcheck">Sjekk</button><span class="small" id="fcount" role="status">Ingen merket</span></p><div id="why" role="status"></div>`;
+      const box = $('#kjtext'); kjWrap(box, it.items);
+      const inputs = () => [...box.querySelectorAll('.felle input')];
+      box.onchange = () => { const n = inputs().filter((x) => x.checked).length; $('#fcount').textContent = n ? `${n} merket` : 'Ingen merket'; $('#fcount').classList.remove('err'); };
+      $('#fcheck').onclick = () => {
+        const sel = new Set(inputs().filter((x) => x.checked).map((x) => +x.dataset.i));
+        // Tomt svar rettes ikke: hver tekst har minst én felle.
+        if (!sel.size) { const c = $('#fcount'); c.textContent = 'Du har ikke merket noe. Teksten har minst én opplysning som ikke skal med.'; c.classList.add('err'); const f = inputs()[0]; if (f) f.focus(); return; }
+        const res = it.items.map((x, j) => { const ut = !!FT[x.k].ut, on = sel.has(j); return { x, ut, on, cls: ut ? (on ? 'f-hit' : 'f-miss') : on ? 'f-over' : 'f-ok' }; });
+        const hit = res.filter((r) => r.cls === 'f-hit').length, over = res.filter((r) => r.cls === 'f-over'), ok = hit === nUt && !over.length;
+        inputs().forEach((x) => { x.disabled = true; x.closest('.felle').classList.add(res[+x.dataset.i].cls); }); box.classList.add('done'); $('#frow').remove();
+        if (!ok) missed.push(it); else right++;
+        const st = S.kj.f; st.n++; if (ok) st.ok++;
+        let note = '';
+        if (!ok) { const m = S.kj.miss[it.id]; S.kj.miss[it.id] = { t: Date.now(), n: (m ? m.n : 0) + 1 }; note = 'Spørsmålet kommer igjen i en senere runde.'; }
+        else if (S.kj.miss[it.id]) { delete S.kj.miss[it.id]; cleared++; note = 'Fjernet fra repetisjonen.'; }
+        save();
+        const li = (r, tag) => `<li><b>«${esc(r.x.t)}»</b>${tag ? ` <span class="tag warm">${tag}</span>` : ''}<br>${esc(FT[r.x.k].navn)}. ${esc(r.x.h)}</li>`;
+        // «Skal med» viser det som ble merket feil, og det som lett utelates: alternativkostnader og virkninger på andre produkter.
+        const med = over.concat(res.filter((r) => r.cls === 'f-ok' && (r.x.k === 'alt' || r.x.k === 'andre')));
+        $('#why').innerHTML = `<div class="callout ${ok ? 'good' : 'bad'}"><p id="fres"><b>${ok ? 'Riktig.' : 'Ikke helt.'}</b> ${ok ? (nUt === 1 ? 'Du merket den ene opplysningen som ikke skal med, og ingenting annet.' : `Du merket de ${nUt} opplysningene som ikke skal med, og ingenting annet.`)
+          : `Du fant ${hit} av ${nUt} ${nUt === 1 ? 'felle' : 'feller'}${over.length ? `, og merket ${over.length} ${over.length === 1 ? 'opplysning' : 'opplysninger'} som skal med` : ''}.`} Fasiten er markert i teksten.</p>` +
+          `<h4>Skal ikke med</h4><ul class="keypoints" id="fut">${res.filter((r) => r.ut).map((r) => li(r, r.on ? '' : 'Oversett')).join('')}</ul>` +
+          (med.length ? `<h4>Skal med</h4><ul class="keypoints" id="fmed">${med.map((r) => li(r, r.on ? 'Du merket denne' : '')).join('')}</ul>` : '') +
+          `<p class="small">I eksamensboka: ${esc(T0 ? T0.mal : '«Mal Prosjekt», del C')}. Ta bare med relevante poster i de blå radene. Hentet fra <a href="#/eksamen/${it.e.id}/${it.t.nr}" target="_blank" rel="noopener">${kjSrc(it).replace(/^E/, 'e')} (${it.t.weight} % av settet)</a>, der fasit og løsning står (åpnes i ny fane).${note ? `<br>${note}` : ''}</p></div>` +
+          `<button class="btn primary" type="button" id="nx">${i + 1 < pool.length ? 'Neste spørsmål' : 'Se resultat'}</button>`;
+        $('#nx').onclick = () => { i++; show(); scrollTo(0, 0); }; $('#nx').focus({ preventScroll: true });
+        $('#why').scrollIntoView({ block: 'nearest' });
+      };
+      if (i > 0) $('#kjhead').focus({ preventScroll: true });
+    };
+    show = () => {
       if (i >= pool.length) {
         const left = kjDue(mode === 'repeter' ? '' : kind).length;
         view.innerHTML = crumbs + `<h1>${right} av ${pool.length} riktige</h1>` +
           (wasDue.size ? `<p class="statline" id="kjsum">${wasDue.size} av spørsmålene var repetisjon. ${cleared ? `<b>${cleared}</b> er nå riktig og fjernet fra repetisjonen.` : 'Ingen av dem ble riktig denne gangen.'}</p>` : '') +
-          (missed.length ? `<h2>Disse kommer igjen i en senere runde</h2><ul class="keypoints">${missed.map((x) => { const C = x.kind === 't' ? KJ.typer[x.key] : KJ.grep[x.key], q = kjPlain(x.kind === 't' ? x.t.text : x.p.q);
+          (missed.length ? `<h2>Disse kommer igjen i en senere runde</h2><ul class="keypoints">${missed.map((x) => {
+            if (x.kind === 'f') return `<li><b>${kjSrc(x)}:</b> feller i teksten.<br>Skal ikke med: ${x.items.filter((y) => FT[y.k].ut).map((y) => `«${esc(y.t)}»`).join(' og ')}. <a href="#/eksamen/${x.e.id}/${x.t.nr}">Se oppgaven med fasit og løsning</a></li>`;
+            const C = x.kind === 't' ? KJ.typer[x.key] : KJ.grep[x.key], q = kjPlain(x.kind === 't' ? x.t.text : x.p.q);
             return `<li><b>${kjSrc(x)}:</b> «${esc(q.length > 150 ? q.slice(0, 150).replace(/\s+\S*$/, '') + ' …' : q)}»<br>${x.kind === 't' ? 'Oppgavetype' : 'Riktig grep'}: ${esc(x.kind === 't' ? C.navn : C.gjor)}. <a href="#/eksamen/${x.e.id}/${x.t.nr}${x.kind === 't' ? '' : x.p.label}">Se oppgaven med fasit og løsning</a></li>`; }).join('')}</ul>` : '<p>Alt riktig.</p>') +
           `<p class="row"><button class="btn primary" type="button" id="again">${mode === 'repeter' && left ? `Repeter igjen (${left})` : 'Ny runde'}</button><a href="#/kjenn">Til oversikten</a></p>`;
         $('#again').onclick = () => { if (mode === 'repeter' && !left) location.hash = '#/kjenn/blandet'; else routes.kjenn(mode); };
         view.focus(); return;
       }
+      if (pool[i].kind === 'f') return showFeller(pool[i]);
       const it = pool[i], isT = it.kind === 't', C = isT ? KJ.typer[it.key] : KJ.grep[it.key], isRep = wasDue.has(it.id), m0 = S.kj.miss[it.id];
       // Tre feil svar: for hele oppgaver de to typene den oftest forveksles med og én til, for delspørsmål tre av grepene som er feil her.
       const wrong = isT ? C.lik.filter((k) => tKeys.includes(k)).slice(0, 2).concat(R0.shuffle(tKeys.filter((k) => k !== it.key && !C.lik.includes(k))).slice(0, 1))

@@ -47,6 +47,17 @@ if (O.kjenn) { const K = O.kjenn, kb = bad;
     if (!G.lik) { if (!g.startsWith('x-') || !G.aldri) fail('feilgrepet', g, 'mangler forklaring (aldri)'); if (!Object.values(K.grep).some((x) => (x.lik || []).includes(g))) fail('feilgrepet', g, 'brukes ikke'); continue; }
     for (const f of ['naar', 'slik', 'mal']) if (!G[f]) fail('grepet', g, 'mangler', f); if (!K.typer[G.g]) fail('grepet', g, 'har ukjent gruppe', G.g); if (!used[g]) fail('grepet', g, 'har ingen delspørsmål');
     if (G.lik.length < 3 || new Set(G.lik).size !== G.lik.length || G.lik.some((x) => !K.grep[x] || x === g)) fail('grepet', g, 'må ha minst tre ulike, gyldige feilsvar'); }
+  // Feller i teksten: hver opplysning er et ordrett utdrag som finnes nøyaktig én gang, i ett avsnitt eller én tabellcelle, og utdragene overlapper ikke.
+  const FT = K.fellerTyper || {}, FL = K.feller || {}; let nFelle = 0, nMed = 0;
+  for (const [k, T] of Object.entries(FT)) if (!T.navn || !T.regel || !T.ord || /[.!?]$/.test(T.ord)) fail('felletypen', k, 'mangler navn, regel eller ord (ord uten punktum til slutt)');
+  for (const [k, L] of Object.entries(FL)) { const f = /^\d{4}-\d+$/.test(k) && at(k); if (!f || !Array.isArray(L)) { fail('feller:', k, 'er ikke en oppgave som finnes'); continue; }
+    const html = String(f.t.text || '').replace(/<(span|p) class="muted small">.*?<\/\1>/g, '').replace(/\u00a0|&nbsp;/g, ' '), sg = html.split(/<[^>]+>/), all = sg.join('\n'), spans = [];
+    for (const x of L) { if (!x || !FT[x.k]) { fail('feller', k, 'har ukjent type', x && x.k); continue; } if (!x.h || !/[.!?]$/.test(x.h)) fail('feller', k, `«${x.t}» mangler forklaring`);
+      const n = sg.reduce((a, g) => a + g.split(x.t).length - 1, 0); if (n !== 1) { fail('feller', k, `«${x.t}» finnes ${n} ganger i ett avsnitt (skal være 1)`); continue; }
+      const i = all.indexOf(x.t); if (spans.some(([a, b]) => i < b && i + x.t.length > a)) fail('feller', k, `«${x.t}» overlapper en annen opplysning`); spans.push([i, i + x.t.length]); if (FT[x.k].ut) nFelle++; else nMed++; }
+    if (!L.some((x) => x && FT[x.k] && FT[x.k].ut) || L.filter((x) => x && FT[x.k] && !FT[x.k].ut).length < 2) fail('feller', k, 'må ha minst én felle og minst to opplysninger som skal med'); }
+  for (const k of Object.keys(FT)) if (!Object.values(FL).some((L) => L.some((x) => x.k === k))) fail('felletypen', k, 'brukes ikke');
+  console.log('feller i teksten:', Object.keys(FL).length, 'tekster,', nFelle, 'feller og', nMed, 'opplysninger som skal med, i', Object.keys(FT).length, 'typer');
   console.log('kjenn igjen oppgaven:', Object.keys(K.oppgaver).length, 'hele oppgaver i', tKeys.length, 'typer,', Object.keys(K.deler).length, 'delspørsmål i', Object.keys(used).length, 'grep,', Object.values(K.grep).filter((x) => !x.lik).length, 'feilgrep', bad === kb ? '(gyldig merking)' : `– ${bad - kb} problemer`);
 } else { console.log('KJENN: js/data/kjenn.js ble ikke lastet'); bad++; }
 
