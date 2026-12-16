@@ -518,5 +518,138 @@
   put('nv-skatt', '2025-5b 2023-4b 2022-4b 2020-4b 2017-2e');
   put('salg-saldo', '2024-4c 2023-4c');
 
-  O.kjenn = { typer, oppgaver, grep, deler };
+  // ---------- Feller i teksten: hvilke opplysninger skal ikke med i kontantstrømmen ----------
+  // fellerTyper[nøkkel]  navn, regel (hvorfor), ord (hva det kjennes på i teksten). ut: true = skal ikke med. Uten ut = skal med.
+  // feller[oppgave]      liste av opplysninger som kan merkes: t = ordrett utdrag av oppgaveteksten (må ligge i ett avsnitt eller én tabellcelle
+  //                      og finnes nøyaktig én gang), k = type, h = forklaringen for akkurat denne opplysningen.
+  //                      Hver tekst har minst én felle og minst to opplysninger som skal med. Fasiten følger løsningsforslaget til oppgaven.
+  const fellerTyper = {
+    sunk: { ut: true, navn: 'Sunk cost',
+      regel: 'Penger som er brukt eller bundet før beslutningen tas, er de samme enten prosjektet starter eller ikke. De skal ikke med.',
+      ord: '«har kostet», «har beløpt seg til», «ble kjøpt inn for … år siden», eller en kontrakt som allerede er inngått' },
+    felles: { ut: true, navn: 'Fordelt felleskostnad',
+      regel: 'Kostnader hovedkontoret fordeler på prosjektet, påløper uansett. Bare den delen prosjektet selv skaper, er en merkostnad.',
+      ord: '«fordelte kostnader fra hovedkontoret», «må bære en andel av», «belastes med indirekte kostnader», eller faste kostnader per enhet' },
+    avskr: { ut: true, navn: 'Avskrivning',
+      regel: 'Avskrivninger er ingen utbetaling. Investeringen er allerede med i år 0. Etter skatt kommer avskrivningene bare inn gjennom skatten de sparer.',
+      ord: 'en linje med avskrivninger i et resultatbudsjett, eller faste kostnader som «består av avskrivninger»' },
+    uansett: { ut: true, navn: 'Det bedriften har uansett',
+      regel: 'Inntekter og kostnader som er der fra før, er like med og uten prosjektet. Beløpet brukes bare til å regne ut endringen, og bare endringen skal med.',
+      ord: '«i dag», «nå», «de siste årene», eller lønnen til en som allerede er ansatt' },
+    gratis: { ut: true, navn: 'Verdi bedriften ikke får betalt for',
+      regel: 'Bare beløp bedriften faktisk mottar eller betaler, er kontantstrøm. En markedsverdi uten betaling gir ingen innbetaling.',
+      ord: '«overtar gratis», «uten betaling», «markedsverdien vil være»' },
+    alt: { navn: 'Alternativkostnad',
+      regel: 'Inntekt bedriften gir opp ved å starte prosjektet, er en kostnad for prosjektet, selv om det aldri kommer en faktura.',
+      ord: '«et lokale som i dag er utleid», «tapt leieinntekt»' },
+    andre: { navn: 'Virkning på andre produkter',
+      regel: 'Endrer prosjektet salget av andre produkter, skal endringen i dekningsbidrag med: tapt dekningsbidrag som kostnad, økt dekningsbidrag som inntekt.',
+      ord: '«gå ut over salget av», «skape mer interesse for selskapets øvrige produkter»' },
+    mer: { navn: 'Merkostnad',
+      regel: 'Kostnader som bare kommer hvis prosjektet starter, skal med. Er det en økning i noe bedriften har fra før, er det økningen som skal med.',
+      ord: '«øker til», «høyere enn de er nå», «tilskrives prosjektet direkte», «må ansettes»' },
+    ak: { navn: 'Arbeidskapital',
+      regel: 'Penger som bindes i lager og kundefordringer, er en utbetaling når de bindes og en innbetaling når de frigjøres. Økt leverandørgjeld trekker ned.',
+      ord: '«arbeidskapitalen vil utgjøre … % av omsetningen», «lageret må økes», «kundefordringene vil øke»' },
+    inv: { navn: 'Investering og salgsverdi',
+      regel: 'Kjøp av anleggsmidler, installasjon som aktiveres, og det anleggsmidlene faktisk selges for, er kontantstrøm.',
+      ord: '«må anskaffe», «installasjonskostnader», «kan selges for»' },
+  };
+  const feller = {
+    '2025-1': [
+      { t: 'anskaffe anleggsmidler for 4 000 000', k: 'inv', h: 'Investeringen er utbetalingen i år 0.' },
+      { t: 'avskrivninger på 1 000 000', k: 'avskr', h: 'Halvparten av de faste kostnadene i tabellen er avskrivninger. Investeringen på 4 000 000 er allerede med i år 0.' },
+      { t: 'fordelte faste kostnader fra hovedkontoret på 1 000 000', k: 'felles', h: 'Den andre halvparten av de faste kostnadene i tabellen er fordelt fra hovedkontoret og påløper uansett. Ingenting av raden «Faste kostnader» skal dermed med.' },
+      { t: 'andre faste kostnader som ikke er med i oppstillingen over på 800 000 årlig', k: 'mer', h: 'Dette er de eneste faste kostnadene prosjektet selv fører til: 800 000 hvert år.' },
+      { t: 'arbeidskapitalen vil utgjøre 15 % av omsetningen', k: 'ak', h: 'Arbeidskapitalen bindes året før omsetningen kommer: 525 000 i år 0, og alt frigjøres til slutt.' },
+    ],
+    '2025-5': [
+      { t: 'Utviklingskostnadene har beløpt seg til 1 500 000', k: 'sunk', h: 'Pengene er brukt før beslutningen om lansering og kommer ikke tilbake om prosjektet droppes.' },
+      { t: 'arbeidskapitalen vil øke med 1 000 000 ved oppstart', k: 'ak', h: 'Utbetaling på 1 000 000 i år 0 og 100 000 til i år 1. Alt frigjøres i år 5.' },
+      { t: 'Betalbare faste kostnader er budsjettert til 1 020 000 årlig', k: 'mer', h: 'Betalbare kostnader som følger av prosjektet.' },
+      { t: 'Fast enh k', k: 'felles', h: 'De faste kostnadene på 10 per enhet i kalkylen for det gamle produktet er fordelt og forsvinner ikke når salget faller. Tapet per enhet er dekningsbidraget, 45 − 20 = 25, ikke resultatet på 15.' },
+      { t: 'salget av det eksisterende produktet vil falle med 25 000 enheter i år 1 og 20 000 enheter i år 2', k: 'andre', h: 'Tapt dekningsbidrag: 25 000 · 25 = 625 000 i år 1 og 20 000 · 25 = 500 000 i år 2. Løsningsforslaget til 2025 bygger på en annen variant av oppgaven og har ikke med dette.' },
+    ],
+    '2024-1': [
+      { t: 'Maskin A koster 10 000 000 og maskin B koster 13 000 000', k: 'inv', h: 'Kjøpet av maskinen er utbetalingen i år 0.' },
+      { t: 'Arbeidskapital er 900 000', k: 'ak', h: 'Ut i år 0 og tilbake i år 5, for begge maskinene.' },
+      { t: 'Betalbare faste kostnader', k: 'mer', h: 'Betalbare kostnader er kontantstrøm: 1 000 000 hvert år.' },
+      { t: 'Avskrivninger', k: 'avskr', h: 'Resultatbudsjettet trekker fra avskrivninger. Kontantstrømmen fra driften er driftsresultat pluss avskrivninger: 3 000 000 for A og 3 800 000 for B.' },
+    ],
+    '2024-4': [
+      { t: 'Installasjonskostnadene for maskinene er beregnet til 500 000', k: 'inv', h: 'Beløpet aktiveres sammen med maskinene. Investeringen og avskrivningsgrunnlaget er 15 500 000.' },
+      { t: 'arbeidskapitalen vil utgjøre 25 % av omsetningen', k: 'ak', h: 'Bindes året før omsetningen kommer: 1 300 000 i år 0.' },
+      { t: 'Hennes lønn er 650 000 årlig', k: 'uansett', h: 'Spesialisten er ansatt og lønnes uansett. Det prosjektet koster, er de to som må ansettes for å gjøre jobben hennes.' },
+      { t: 'samlet lønnskostnad for disse er 1 000 000 årlig', k: 'mer', h: 'De to midlertidig ansatte er merkostnaden: 1 000 000 i år 1 og 2.' },
+      { t: 'markedsføringskostnadene blir 1 500 000 det første året', k: 'mer', h: 'Markedsføringen kommer bare hvis prosjektet starter.' },
+      { t: 'prosjektet skaper bare 50 % av disse kostnadene', k: 'mer', h: 'Bare halvparten av de 1 000 000 hovedkontoret belaster, altså 500 000, er kostnader prosjektet skaper. Resten er fordelt og skal ikke med.' },
+    ],
+    '2023-4': [
+      { t: 'de siste årene har salget ligget konstant på 100 000 enheter', k: 'uansett', h: 'De 100 000 enhetene selges også uten utvidelsen. Bare økningen skal med: 300 000, 400 000, 500 000, 500 000 og 400 000 enheter.' },
+      { t: 'Utstyret må gjennomgå et større vedlikehold i år 4', k: 'mer', h: 'Vedlikeholdet på 3 500 000 er en utbetaling i år 4.' },
+      { t: 'Andre betalbare faste kostnader er budsjettert til 2 500 000 årlig', k: 'mer', h: 'Betalbare kostnader som følger av utvidelsen.' },
+      { t: 'prosjektet må bære en andel av selskapets indirekte faste kostnader', k: 'felles', h: 'De 500 000 er en fordeling av kostnader selskapet har uansett. Løsningsforslaget tar dem ikke med.' },
+      { t: 'arbeidskapitalen vil utgjøre 20 % av omsetningen', k: 'ak', h: 'Regnes av den økte omsetningen: 2 880 000 bindes i år 0.' },
+    ],
+    '2022-1': [
+      { t: 'Betalbare faste kostnader til drift av resepsjon, vedlikehold osv. er 2 000 000 årlig', k: 'uansett', h: 'Hotellet har disse kostnadene også uten nabobygget. Bare økningen på 500 000 skal med.' },
+      { t: 'leie et nabobygg for 800 000 årlig', k: 'mer', h: 'Leien betales bare hvis hotellet utvider.' },
+      { t: 'denne oppgraderingen er beregnet å koste 11 000 000', k: 'inv', h: 'Oppgraderingen er investeringen i år 0.' },
+      { t: 'de faste kostnadene øker til 2 500 000 årlig', k: 'mer', h: 'Økningen fra 2 000 000 til 2 500 000, altså 500 000 per år, er merkostnaden.' },
+    ],
+    '2021-4': [
+      { t: 'anleggsmidlene kan selges for 850 000 ved levetidens slutt', k: 'inv', h: 'Salgssummen er en innbetaling i år 5.' },
+      { t: 'leieinntekt på 225 000 i år 1', k: 'alt', h: 'Lokalet kan ikke leies ut lenger. Tapt leie er 225 000 i år 1 og øker med 2 % i året.' },
+      { t: 'Hennes lønn er nå 550 000 årlig', k: 'uansett', h: 'Hun er allerede ansatt. Bare lønnsøkningen på 150 000 kommer av prosjektet.' },
+      { t: 'lønnen hennes øke til 700 000 årlig', k: 'mer', h: 'Økningen fra 550 000 til 700 000, altså 150 000 per år, er merkostnaden.' },
+      { t: 'Omsetningen av disse produktene er i dag 4 millioner årlig', k: 'uansett', h: 'Dagens omsetning har bedriften uansett. Bare økningen på 400 000 skal med.' },
+      { t: 'omsetningen av disse produktene kan øke til 4 400 000 årlig', k: 'andre', h: 'Økt omsetning 400 000 med dekningsgrad 30 % gir 120 000 mer i dekningsbidrag hvert år.' },
+    ],
+    '2020-4': [
+      { t: 'undersøkelsen skal kose 300 000', k: 'sunk', h: 'Kontrakten er inngått, så beløpet må betales enten produktet lanseres eller ikke. At fakturaen ikke har kommet, endrer ikke det.' },
+      { t: 'betalbare faste kostnadene vil være 1 000 000 høyere årlig enn de er nå', k: 'mer', h: 'Økningen er merkostnaden: 1 000 000 per år.' },
+      { t: '50 % tilskrives prosjektet direkte', k: 'mer', h: 'Halvparten av de indirekte kostnadene, 500 000 per år, skapes av prosjektet.' },
+      { t: 'den øvrige andelen er fordelte kostnader fra hovedkontoret', k: 'felles', h: 'Den andre halvparten, 500 000 per år, påløper uansett.' },
+      { t: 'arbeidskapitalen vil utgjøre 15 % av omsetningen', k: 'ak', h: 'Bindes året før omsetningen kommer: 900 000 i år 0.' },
+    ],
+    '2019-3': [
+      { t: 'et lokale som i dag er utleid for 800 000 årlig', k: 'alt', h: 'Leieinntekten faller bort hvis produktet lanseres: 800 000 per år i tapt leie.' },
+      { t: 'Faste kostnader i dag er 500 000 årlig', k: 'uansett', h: 'Disse kostnadene har bedriften uansett. Bare økningen på 500 000 skal med.' },
+      { t: 'disse kostnadene vil øke til 1 000 000 årlig', k: 'mer', h: 'Økningen fra 500 000 til 1 000 000, altså 500 000 per år, er merkostnaden.' },
+      { t: '25 % tilskrives prosjektet direkte', k: 'mer', h: 'En firedel av de indirekte kostnadene, 125 000 per år, skapes av prosjektet.' },
+      { t: 'den øvrige andelen er fordelte kostnader fra hovedkontoret', k: 'felles', h: 'De resterende 375 000 per år påløper uansett.' },
+      { t: 'arbeidskapitalen vil utgjøre 15 % av omsetningen', k: 'ak', h: 'Bindes året før omsetningen kommer: 825 000 i år 0.' },
+    ],
+    '2018-4': [
+      { t: 'installasjonskostnader og frakt på 1 000 000', k: 'inv', h: 'Aktiveres sammen med maskinen. Investeringen og avskrivningsgrunnlaget er 11 000 000.' },
+      { t: 'leverandørgjelden vil øke med 500 000', k: 'ak', h: 'Arbeidskapitalen er lager 1 000 000 pluss kundefordringer 750 000 minus leverandørgjeld 500 000, altså 1 250 000.' },
+      { t: 'for tiden er utleid for en leie på 500 000 årlig', k: 'alt', h: 'Leieinntekten faller bort hvis maskinen kjøpes: 500 000 per år i tapt leie.' },
+      { t: 'Maskinen vil kreve en stor overhaling etter 3 år', k: 'mer', h: 'Overhalingen på 750 000 er en utbetaling i år 3.' },
+      { t: 'Lønnen hennes er 500 000 pr. år', k: 'uansett', h: 'Mekanikeren er ansatt og lønnes uansett. Merkostnaden er lønnen til den som må erstatte henne.' },
+      { t: 'Det må eventuelt ansettes en erstatning for henne, til de samme lønnsbetingelser', k: 'mer', h: 'Erstatteren koster 500 000 per år, og den kostnaden kommer bare hvis prosjektet starter.' },
+    ],
+    '2017-2': [
+      { t: 'arbeidskapitalen økes med kr 2 000 000', k: 'ak', h: 'Ut i år 0 og tilbake i år 5.' },
+      { t: 'Betalbare faste driftskostnader vil bli kr 500 000 pr. år', k: 'mer', h: 'Kostnadene kommer bare hvis prosjektet starter.' },
+      { t: 'markedsføringskostnadene vil bli kr 500 000 pr. år', k: 'mer', h: 'Markedsføringen kommer bare hvis prosjektet starter.' },
+      { t: 'markedsverdien på dette tidspunktet vil være kr 1 500 000', k: 'gratis', h: 'Grunneieren overtar anleggsmidlene uten å betale. Bedriften får ingen innbetaling i år 5. Verdien brukes først når avtalen skal reforhandles i c).' },
+    ],
+    '2016-2': [
+      { t: 'ble kjøpt inn for 6 år siden til en pris på 1 millioner kr', k: 'sunk', h: 'Det den gamle maskinen kostet, er betalt for lenge siden og er likt i begge alternativene.' },
+      { t: 'vurderer nå å selge denne for 200 000 kr', k: 'inv', h: 'Kjøpes den nye maskinen, selges den gamle for 200 000 i dag. Det er en innbetaling i år 0 i alternativet «kjøp ny».' },
+      { t: 'den da kan selges for 50 000 kr', k: 'inv', h: 'Beholdes den gamle maskinen, gir den 50 000 i år 6.' },
+      { t: 'ytterligere 150 000 kr til installasjon', k: 'inv', h: 'Installasjonen er en utbetaling i år 0 hvis den nye maskinen kjøpes.' },
+    ],
+    '2016-3': [
+      { t: 'Sykkelen har kostet 500 000 å utvikle', k: 'sunk', h: 'Utviklingen er betalt før beslutningen om lansering.' },
+      { t: 'arbeidskapitalen vil utgjøre 20 % av omsetningen', k: 'ak', h: 'Bindes året før omsetningen kommer: 880 000 i år 0.' },
+      { t: 'Det er budsjettert med en lønn på kr 550 000 årlig', k: 'uansett', h: 'Stillingen fylles av en som allerede er ansatt og lønnet. Bare lønnsøkningen kommer av prosjektet.' },
+      { t: 'lønnsøkning på kr 200 000', k: 'mer', h: 'Lønnsøkningen på 200 000 per år er merkostnaden.' },
+      { t: 'Halvparten av disse kostnadene oppstår pga. prosjektet', k: 'mer', h: 'Bare halvparten av de 500 000 prosjektet belastes med, altså 250 000, er en merkostnad. Resten er fordelt og skal ikke med.' },
+      { t: 'anleggsmidlene kan selges for 800 000 kr', k: 'inv', h: 'Salgssummen er en innbetaling i år 5.' },
+    ],
+  };
+
+
+  O.kjenn = { typer, oppgaver, grep, deler, fellerTyper, feller };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

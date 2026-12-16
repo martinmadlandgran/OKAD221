@@ -989,11 +989,11 @@ print(json.dumps(dict(names=names, mals=mals, links=len(links), dead=dead, formu
     for (const w of [320, 1200]) { const q = await mk({ w, h: 800 }); await go(q, 'kjenn');
       const st = await q.evaluate(() => ({ h1: document.querySelector('h1').textContent, big: (document.querySelector('a.btn.primary.big') || {}).hash, rows: [...document.querySelectorAll('.rows .rowlink')].map((a) => a.getAttribute('href') + '|' + a.textContent), det: document.querySelectorAll('#view details').length,
         n: [Object.keys(OKAD.kjenn.oppgaver).length, Object.keys(OKAD.kjenn.deler).length, Object.keys(OKAD.kjenn.typer).length] }));
-      ok(st.h1 === 'Kjenn igjen oppgaven' && st.big === '#/kjenn/blandet' && st.rows.length === 2 && st.rows[0].startsWith('#/kjenn/oppgaver|') && st.rows[0].includes(st.n[0] + ' oppgavetekster') && st.rows[1].startsWith('#/kjenn/deler|') && st.rows[1].includes(st.n[1] + ' delspørsmål'), `bølge 29 ${w}px: startsiden har blandet runde, hele oppgaver (${st.n[0]}) og delspørsmål (${st.n[1]})`);
-      ok(st.det === st.n[2], `bølge 29 ${w}px: kjennetegnene er samlet per oppgavetype (${st.det})`);
+      ok(st.h1 === 'Kjenn igjen oppgaven' && st.big === '#/kjenn/blandet' && st.rows.length === 3 && st.rows[2].startsWith('#/kjenn/feller|') && st.rows[0].startsWith('#/kjenn/oppgaver|') && st.rows[0].includes(st.n[0] + ' oppgavetekster') && st.rows[1].startsWith('#/kjenn/deler|') && st.rows[1].includes(st.n[1] + ' delspørsmål'), `bølge 29 ${w}px: startsiden har blandet runde, hele oppgaver (${st.n[0]}) og delspørsmål (${st.n[1]})`);
+      ok(st.det === st.n[2] + 1, `bølge 29 ${w}px: kjennetegnene er samlet per oppgavetype, og fellene for seg (${st.det})`);
       for (let k = 0; k < st.det; k++) await q.click(`#view details >> nth=${k} >> summary`);
       ok(!(await overflow(q)), `bølge 29 ${w}px: ingen sidelengs rulling med alle kjennetegnene åpne`);
-      ok(await q.evaluate(() => [...document.querySelectorAll('#view details .keypoints li')].length === Object.values(OKAD.kjenn.grep).filter((g) => g.lik).length), `bølge 29 ${w}px: hvert grep står i oversikten`);
+      ok(await q.evaluate(() => [...document.querySelectorAll('#view details:not(#kjfopp) .keypoints li')].length === Object.values(OKAD.kjenn.grep).filter((g) => g.lik).length), `bølge 29 ${w}px: hvert grep står i oversikten`);
       if (w === 1200) ok((await q.textContent('#nav a[aria-current="page"]')) === 'Quiz', 'bølge 29: Quiz er markert i toppmenyen');
       else ok((await q.textContent('#subnav a[aria-current="page"]')) === 'Quiz' && (await q.textContent('#tabbar a[aria-current="page"]')) === 'Teori', 'bølge 29: på mobil er Quiz markert i raden under Teori');
       await go(q, 'quiz'); ok((await q.locator('#kjrow a[href="#/kjenn"]').count()) === 1 && !(await overflow(q)), `bølge 29 ${w}px: Quiz-siden lenker til «Kjenn igjen oppgaven»`);
@@ -1171,6 +1171,110 @@ print(json.dumps(dict(red=len(red), tabs=sorted({t for t, a in red}), shown=show
       const chk = require('child_process').spawnSync('python3', ['tools/excel_check.py'], { cwd: root, encoding: 'utf8' }), lastLine = (chk.stdout || '').trim().split('\n').pop();
       ok(chk.status === 0 && /^32 eksempler i 7 malfaner, \d+ kontrolltall, 7 tomme faner og 7 tilfeller utenfor grensene, \d+ advarsler kontrollert, 0 avvik$/.test(lastLine), `bølge 30: tomme faner gir ingen feilverdier, og inndata utenfor grensene gir advarsel (${lastLine})`);
     }
+  }
+  // 40) Bølge 31: «Feller i teksten» – merk opplysningene som ikke skal med i kontantstrømmen
+  { const KEY = 'okad221:v1';
+    const seed = (q, ids) => q.evaluate(([k, b]) => { const st = JSON.parse(localStorage.getItem(k)); st.kj.miss = {}; b.forEach((id, j) => { st.kj.miss[id] = { t: 1000 + j, n: 1 }; }); localStorage.setItem(k, JSON.stringify(st)); }, [KEY, ids]);
+    const state = (q) => q.evaluate((k) => JSON.parse(localStorage.getItem(k)).kj, KEY);
+    const mark = (q, idx) => q.evaluate((idx) => idx.forEach((j) => document.querySelector(`.felle input[data-i="${j}"]`).click()), idx);
+    // Et ekte trykk midt på første linje av opplysningen, slik en finger treffer den
+    const tap = async (q, j) => { const pt = await q.evaluate((j) => { const sp = document.querySelector(`.felle input[data-i="${j}"] + span`); sp.scrollIntoView({ block: 'center' }); const r = sp.getClientRects()[0]; return { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 }; }, j); await q.mouse.click(pt.x, pt.y); };
+    // Fasiten rett fra merkingen: hvilke opplysninger som er feller i hver tekst
+    const facit = (q) => q.evaluate(() => { const K = OKAD.kjenn, o = {}; Object.keys(K.feller).forEach((k) => { o[k] = K.feller[k].map((x) => ({ t: x.t, ut: !!K.fellerTyper[x.k].ut, navn: K.fellerTyper[x.k].navn })); }); return o; });
+    for (const w of [320, 1200]) { const q = await mk({ w, h: 800 }); await go(q, 'kjenn');
+      const st = await q.evaluate(() => ({ row: (document.querySelector('#kjfrow') || {}).textContent || '', n: Object.keys(OKAD.kjenn.feller).length, lead: document.querySelector('.lead').textContent,
+        ut: Object.values(OKAD.kjenn.fellerTyper).filter((x) => x.ut).length, alle: Object.keys(OKAD.kjenn.fellerTyper).length }));
+      ok(st.n === 13 && st.row.includes('Feller i teksten: hva skal ikke med?') && st.row.includes('13 oppgavetekster') && /13 spørsmål$/.test(st.row) && /merk opplysningene som ikke skal med/.test(st.lead), `bølge 31 ${w}px: startsiden har «Feller i teksten» med ${st.n} tekster`);
+      await q.click('#kjfopp summary'); const op = await q.evaluate(() => ({ li: document.querySelectorAll('#kjfopp .keypoints li').length, h4: [...document.querySelectorAll('#kjfopp h4')].map((x) => x.textContent).join('|'), first: document.querySelectorAll('#kjfopp ul')[0].querySelectorAll('li').length, txt: document.querySelector('#kjfopp').textContent }));
+      ok(op.li === st.alle && op.first === st.ut && st.ut === 5 && op.h4 === 'Skal ikke med|Skal med, selv om det er lett å utelate' && /Sunk cost/.test(op.txt) && /Alternativkostnad/.test(op.txt) && /Kjennes på:/.test(op.txt) && !(await overflow(q)), `bølge 31 ${w}px: oversikten forklarer ${op.first} typer feller og ${op.li - op.first} typer som skal med`);
+      await go(q, 'kjenn/feller'); ok(/Spørsmål 1 av 5 · feller i teksten/.test(await q.textContent('#kjhead')) && (await q.textContent('#qq')) === 'Hvilke opplysninger skal ikke med i prosjektets kontantstrøm?' && (await q.locator('.felle').count()) >= 4 && !(await overflow(q)), `bølge 31 ${w}px: en runde har fem tekster, og spørsmålet står over teksten`);
+      if (w === 1200) ok((await q.textContent('#nav a[aria-current="page"]')) === 'Quiz', 'bølge 31: Quiz er markert i toppmenyen');
+      await q.context().close(); }
+    { const q = await mk({ w: 320, h: 700 }); await go(q, 'kjenn'); const F = await facit(q), keys = Object.keys(F), ids = keys.map((k) => 'f:' + k);
+      // Alle tekstene, én for én, i 320 px: hver opplysning er merkbar og ordrett, tomt svar rettes ikke, og riktig svar gir fasit og forklaring
+      const bad = { wrap: [], hint: [], tom: [], rett: [], why: [], over: [], size: [] };
+      for (let off = 0; off < ids.length; off += 10) { const batch = ids.slice(off, off + 10); await seed(q, batch); await q.reload(); await go(q, 'kjenn/repeter');
+        for (const id of batch) { const k = id.slice(2), L = F[k], uts = L.map((x, j) => (x.ut ? j : -1)).filter((j) => j >= 0);
+          const r = await q.evaluate((k) => { const m = /^(\d{4})-(\d+)$/.exec(k), t = OKAD.exams.find((e) => String(e.id) === m[1]).tasks.find((x) => String(x.nr) === m[2]), txt = document.querySelector('#kjq').textContent;
+            const labs = [...document.querySelectorAll('.felle')]; return { head: document.querySelector('#kjhead').textContent, labs: labs.map((l) => l.textContent.replace(/ /g, ' ')).sort().join('|'), named: labs.every((l) => l.querySelector('input[type=checkbox]') && !l.querySelector('input').checked && !l.querySelector('input').disabled),
+              h: Math.min(...labs.flatMap((l) => [...l.querySelector('span').getClientRects()].map((x) => x.height))), dotted: labs.every((l) => getComputedStyle(l.querySelector('span')).borderBottomStyle === 'dotted'),
+              hint: !!document.querySelector('#kjq .muted.small:not(.scrollhint)') || txt.includes(t.title) || /Pensum|(^|\s)kap\.\s?\d/.test(txt), over: document.documentElement.scrollWidth > innerWidth + 1, rep: !!document.querySelector('.tag.warm'), group: document.querySelector('#kjtext').getAttribute('role') === 'group' }; }, k);
+          if (r.labs !== L.map((x) => x.t).sort().join('|') || !r.named || !r.dotted || !r.group || !/feller i teksten/.test(r.head) || !r.rep) bad.wrap.push(k); if (r.hint) bad.hint.push(k); if (r.over) bad.over.push(k + ' før'); if (r.h < 24) bad.size.push(`${k} ${Math.round(r.h)}`);
+          const n0 = (await state(q)).f.n; await q.click('#fcheck');
+          if (!/Du har ikke merket noe/.test(await q.textContent('#fcount')) || (await state(q)).f.n !== n0 || (await q.locator('#why .callout').count()) !== 0 || !(await q.evaluate(() => document.activeElement.matches('.felle input')))) bad.tom.push(k);
+          await mark(q, uts); if ((await q.textContent('#fcount')) !== `${uts.length} merket`) bad.tom.push(k + ' teller');
+          await q.click('#fcheck');
+          const a = await q.evaluate(() => { const l = document.querySelector('#why a'); return { good: !!document.querySelector('#why .callout.good'), hit: document.querySelectorAll('.f-hit').length, miss: document.querySelectorAll('.f-miss').length, ov: document.querySelectorAll('.f-over').length, okc: document.querySelectorAll('.f-ok').length,
+            dis: [...document.querySelectorAll('.felle input')].every((x) => x.disabled), row: !!document.querySelector('#frow'), ut: [...document.querySelectorAll('#fut li')].map((x) => x.textContent.replace(/ /g, ' ')), why: document.querySelector('#why').textContent,
+            bg: [...document.querySelectorAll('.f-hit > span')].every((x) => getComputedStyle(x).backgroundColor !== 'rgba(0, 0, 0, 0)'), link: l ? l.getAttribute('href') + '|' + l.target : '', focus: document.activeElement.id, over: document.documentElement.scrollWidth > innerWidth + 1 }; });
+          if (!a.good || a.hit !== uts.length || a.miss || a.ov || a.okc !== L.length - uts.length || !a.dis || a.row || !a.bg) bad.rett.push(k); if (a.over) bad.over.push(k + ' etter');
+          if (a.ut.length !== uts.length || !uts.every((j, n) => a.ut[n].includes(`«${L[j].t}»`) && a.ut[n].includes(L[j].navn + '.')) || !/^Riktig\. Du merket/.test(a.why) || !/Fasiten er markert i teksten/.test(a.why) || !/I eksamensboka: «Mal /.test(a.why) || !/Fjernet fra repetisjonen/.test(a.why) || a.link !== `#/eksamen/${k.slice(0, 4)}/${k.slice(5)}|_blank` || a.focus !== 'nx') bad.why.push(k);
+          await q.click('#nx'); await q.waitForTimeout(15); } }
+      ok(!bad.wrap.length, `bølge 31: alle ${ids.length} tekster viser hver opplysning ordrett som en avkrysningsboks med prikket strek (${bad.wrap.join(', ')})`);
+      ok(!bad.hint.length, `bølge 31: ingen tekst viser tittel, kapittel eller redaksjonelle merknader (${bad.hint.join(', ')})`);
+      ok(!bad.size.length, `bølge 31: hver opplysning er minst 24 px høy å trykke på i 320 px (${bad.size.join(', ')})`);
+      ok(!bad.tom.length, `bølge 31: tomt svar gir beskjed, rettes ikke og flytter fokus til første opplysning, og telleren følger med (${bad.tom.join(', ')})`);
+      ok(!bad.rett.length, `bølge 31: riktig svar markerer fellene med gul tusj og låser teksten (${bad.rett.join(', ')})`);
+      ok(!bad.why.length, `bølge 31: forklaringen siterer hver felle, sier hvilken type den er, viser malen og lenker til oppgaven (${bad.why.join(', ')})`);
+      ok(!bad.over.length, `bølge 31: ingen sidelengs rulling i 320 px, verken før eller etter svar (${bad.over.join(', ')})`);
+      let st = await state(q); ok(st.f.n === ids.length && st.f.ok === ids.length && !Object.keys(st.miss).length && st.t.n === 0 && st.d.n === 0, `bølge 31: svarene telles for seg, og riktig svar fjerner teksten fra repetisjonen (${st.f.ok} av ${st.f.n})`);
+      await go(q, 'kjenn'); ok(/100\s%.*riktig av 13/.test(await q.textContent('#kjfrow')), 'bølge 31: startsiden viser andelen riktige for fellene');
+      // Feil svar: merk bare én opplysning som skal med. Alle fellene er da oversett, og den merkede skal med.
+      const wbad = [];
+      for (let off = 0; off < ids.length; off += 10) { const batch = ids.slice(off, off + 10); await seed(q, batch); await q.reload(); await go(q, 'kjenn/repeter');
+        for (const id of batch) { const k = id.slice(2), L = F[k], nUt = L.filter((x) => x.ut).length, j = L.findIndex((x) => !x.ut);
+          await mark(q, [j]); await q.click('#fcheck');
+          const a = await q.evaluate(() => ({ bad: !!document.querySelector('#why .callout.bad'), res: document.querySelector('#fres').textContent, miss: document.querySelectorAll('.f-miss').length, ov: document.querySelectorAll('.f-over').length, hit: document.querySelectorAll('.f-hit').length,
+            tags: [...document.querySelectorAll('#fut .tag')].map((x) => x.textContent).join(), med: document.querySelector('#fmed') ? document.querySelector('#fmed li').textContent.replace(/ /g, ' ') : '', why: document.querySelector('#why').textContent, over: document.documentElement.scrollWidth > innerWidth + 1 }));
+          if (!a.bad || a.miss !== nUt || a.ov !== 1 || a.hit || !a.res.startsWith(`Ikke helt. Du fant 0 av ${nUt} ${nUt === 1 ? 'felle' : 'feller'}, og merket 1 opplysning som skal med.`) || a.tags !== Array(nUt).fill('Oversett').join() || !a.med.includes(`«${L[j].t}»`) || !a.med.includes('Du merket denne') || !/kommer igjen i en senere runde/.test(a.why) || a.over) wbad.push(k);
+          await q.click('#nx'); await q.waitForTimeout(15); } }
+      ok(!wbad.length, `bølge 31: feil svar viser hvilke feller som ble oversett, og hvorfor det som ble merket, skal med (${wbad.join(', ')})`);
+      st = await state(q); const nl = ids.length % 10 || 10;
+      ok(Object.keys(st.miss).length === nl && Object.values(st.miss).every((x) => x.n === 2) && st.f.n === 2 * ids.length && st.f.ok === ids.length, 'bølge 31: feil svar blir stående i repetisjonen, og telleren øker');
+      const res = await q.evaluate(() => ({ h1: document.querySelector('h1').textContent, li: [...document.querySelectorAll('.keypoints li')].map((x) => x.textContent), a: [...document.querySelectorAll('.keypoints li a')].map((x) => x.getAttribute('href')) }));
+      ok(res.h1 === `0 av ${nl} riktige` && res.li.length === nl && res.li.every((x) => /feller i teksten\.Skal ikke med: «/.test(x)) && res.a.every((x) => /^#\/eksamen\/\d{4}\/\d$/.test(x)) && !(await overflow(q)), `bølge 31: resultatsiden lister tekstene som kommer igjen, med fellene og lenke til oppgaven (${res.h1})`);
+      await go(q, 'kjenn'); ok(new RegExp(`${nl} spørsmål du har svart feil på`).test(await q.textContent('#kjdue')) && new RegExp(`<b>${nl}</b> å repetere`).test(await q.innerHTML('#kjfrow')), `bølge 31: startsiden sier hvor mange tekster som venter (${nl})`);
+      // Rundene: en runde med feller har fem tekster og høyst tre repetisjoner. Blandet runde tar ikke med de lange tekstene.
+      await seed(q, ids); await q.reload(); await go(q, 'kjenn/feller'); ok(/Spørsmål 1 av 5 · feller i teksten · Repetisjon/.test(await q.textContent('#kjhead')), 'bølge 31: når alle tekstene venter på repetisjon, fylles runden opp til fem');
+      await seed(q, ids.slice(0, 4)); await q.reload(); await go(q, 'kjenn/feller'); let reps = 0, taps = 0; const seen = [];
+      for (let k = 0; k < 5; k++) { if (await q.locator('.tag.warm').count()) reps++; seen.push(await q.evaluate(() => document.querySelector('#kjtext').textContent.slice(0, 60)));
+        await tap(q, 0); if (await q.evaluate(() => document.querySelector('.felle input[data-i="0"]').checked)) taps++; await tap(q, 0); if (!(await q.evaluate(() => document.querySelector('.felle input[data-i="0"]').checked))) taps++; await tap(q, 0);
+        await q.click('#fcheck'); await q.click('#nx'); await q.waitForTimeout(15); }
+      ok(reps === 3 && new Set(seen).size === 5, `bølge 31: runden har tre repetisjoner og to nye, alle ulike (${reps} repetisjoner)`);
+      ok(taps === 10, `bølge 31: et trykk på teksten merker opplysningen, og et nytt trykk fjerner merket (${taps} av 10)`);
+      await go(q, 'kjenn/blandet'); let longs = 0; for (let k = 0; k < 10; k++) { if (await q.locator('.felle').count()) { longs++; await mark(q, [0]); await q.click('#fcheck'); } else await q.click('.choice >> nth=0'); await q.click('#nx'); await q.waitForTimeout(15); }
+      ok(longs === 0 && /av 10 riktige/.test(await q.textContent('h1')), 'bølge 31: blandet runde har bare de korte spørsmålene, også når tekster med feller venter');
+      // Flytting: fellene er med i tallene, og sammenslåing er idempotent
+      const mine = await state(q), txt = await q.evaluate((k) => JSON.stringify({ app: 'okad221', format: 1, data: JSON.parse(localStorage.getItem(k)) }), KEY);
+      const q2 = await mk(); await go(q2, ''); await q2.click('#pastebox summary'); await q2.fill('#impt', txt); await q2.click('#impgo'); await q2.waitForTimeout(100);
+      const tot = mine.t.n + mine.d.n + mine.f.n; ok(new RegExp(`Svar i «Kjenn igjen oppgaven»\\s*${tot}`).test((await q2.textContent('#impbox')).replace(/ /g, '')), `bølge 31: forhåndsvisningen ved flytting teller med svarene på fellene (${tot})`);
+      await q2.click('#impmerge'); await q2.waitForTimeout(150); const m1 = await state(q2); ok(m1.f.n === mine.f.n && m1.f.ok === mine.f.ok && JSON.stringify(m1.miss) === JSON.stringify(mine.miss), 'bølge 31: svar og repetisjon for fellene flyttes med');
+      await q2.click('#pastebox summary'); await q2.fill('#impt', txt); await q2.click('#impgo'); await q2.click('#impmerge'); await q2.waitForTimeout(150); ok(JSON.stringify(await state(q2)) === JSON.stringify(m1), 'bølge 31: samme fil to ganger endrer ingenting');
+      await q2.click('#pastebox summary'); await q2.fill('#impt', JSON.stringify({ app: 'okad221', format: 1, data: { kj: { f: { n: 2, ok: 7 }, miss: { 'f:2025-5': { t: 5, n: 1 }, 'f:2025-5a': { t: 5, n: 1 }, 'f:1999-1': { t: 5, n: 1 } } } } })); await q2.click('#impgo'); await q2.waitForTimeout(100); await q2.click('#impreplace'); await q2.waitForTimeout(150);
+      const m2 = await state(q2); ok(m2.f.n === 2 && m2.f.ok === 2 && Object.keys(m2.miss).join() === 'f:2025-5', 'bølge 31: ugyldige tall og ukjente tekster i en fremdriftsfil renses');
+      // Fremdrift lagret før bølge 31 (uten fellene) virker
+      await q2.evaluate((k) => { const st = JSON.parse(localStorage.getItem(k)); delete st.kj.f; localStorage.setItem(k, JSON.stringify(st)); }, KEY); await q2.reload(); await go(q2, 'kjenn');
+      const old = (await q2.locator('#kjfrow').count()) === 1; await go(q2, 'kjenn/feller'); await mark(q2, [0]); await q2.click('#fcheck');
+      ok(old && (await state(q2)).f.n === 1, 'bølge 31: fremdrift lagret før denne bølgen leses uten feil, og fellene kan besvares'); await q2.context().close();
+      // Tastatur: mellomrom merker, Tab går videre til Sjekk, Enter retter, og fokus havner på Neste
+      await seed(q, ['f:2024-1']); await q.reload(); await go(q, 'kjenn/repeter'); await q.focus('.felle input[data-i="3"]'); await q.keyboard.press('Space');
+      const ring = await q.evaluate(() => { const s = getComputedStyle(document.querySelector('.felle input[data-i="3"] + span')); return { on: document.querySelector('.felle input[data-i="3"]').checked, line: s.textDecorationLine, outline: s.outlineStyle }; });
+      let tabs = 0; while (tabs < 8 && (await q.evaluate(() => document.activeElement.id)) !== 'fcheck') { await q.keyboard.press('Tab'); tabs++; }
+      await q.keyboard.press('Enter'); await q.waitForTimeout(50);
+      ok(ring.on && ring.line === 'line-through' && ring.outline === 'solid' && tabs >= 1 && tabs < 8 && (await q.locator('#why .callout.good').count()) === 1 && (await q.evaluate(() => document.activeElement.id)) === 'nx', `bølge 31: fellene kan merkes og rettes med tastaturet, med synlig fokus (${tabs} tabulatortrykk til Sjekk)`);
+      // Mørkt tema: fasiten og den strøkne teksten har nok kontrast
+      await q.emulateMedia({ colorScheme: 'dark' }); await seed(q, ['f:2025-1']); await q.reload(); await go(q, 'kjenn/repeter'); await mark(q, [1]);
+      const con = await q.evaluate(() => { const lum = (c) => { const v = c.match(/\d+(\.\d+)?/g).slice(0, 3).map((x) => { x = x / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        const cr = (el) => { const cs = getComputedStyle(el), a = lum(cs.color), b = lum(cs.backgroundColor); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }; return { sel: cr(document.querySelector('.felle input:checked + span')) }; });
+      await q.click('#fcheck'); const con2 = await q.evaluate(() => { const lum = (c) => { const v = c.match(/\d+(\.\d+)?/g).slice(0, 3).map((x) => { x = x / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        const cr = (el) => { const cs = getComputedStyle(el), a = lum(cs.color), b = lum(cs.backgroundColor); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }; return Math.min(...[...document.querySelectorAll('.f-hit > span, .f-miss > span')].map(cr)); });
+      ok(con.sel >= 4.5 && con2 >= 4.5, `bølge 31: merket tekst har kontrast ${con.sel.toFixed(1)} og fasiten ${con2.toFixed(1)} i mørkt tema`);
+      await q.context().close(); }
+    // Uten merkingen for feller (eldre datafil i mellomlageret): resten av «Kjenn igjen oppgaven» virker, og lenken til runden forklarer seg
+    { const q = await mk({ w: 390, h: 800 }); await q.route('**/js/data/kjenn.js*', async (r) => { const resp = await r.fetch(); r.fulfill({ response: resp, body: (await resp.text()).replace('fellerTyper, feller }', '}') }); });
+      await go(q, 'kjenn'); ok((await q.locator('#kjfrow').count()) === 0 && (await q.locator('#kjfopp').count()) === 0 && (await q.locator('.rows .rowlink').count()) === 2, 'bølge 31: uten merkingen for feller vises startsiden som før');
+      await go(q, 'kjenn/feller'); ok(/Fant ikke/.test(await q.textContent('.empty h2')), 'bølge 31: lenken til runden gir en forklaring og en vei tilbake når fellene mangler');
+      await go(q, 'kjenn/blandet'); ok((await q.locator('.choice').count()) === 4, 'bølge 31: de andre rundene virker uten fellene'); await q.context().close(); }
   }
   // Skjermbilder
   const s = await mk(); for (const [nm, h, full] of [['hjem', '', true], ['oving', 'oving', false], ['analyse', 'analyse', true], ['tema', 'tema/8', false], ['task', 'oving/k8-nv-etter-skatt-komplett/42', false]]) { await go(s, h); await s.screenshot({ path: `${out}/${nm}.png`, fullPage: full }); }

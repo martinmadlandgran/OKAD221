@@ -269,6 +269,21 @@ table.data.result th[scope=row] { min-width: 9em; }
 .choice.right { border-color: var(--good); background: var(--good-bg); font-weight: 700; }
 .choice.wrong { border-color: var(--bad); background: var(--bad-bg); }
 .choice.right::after { content: "  ✓ riktig"; color: var(--good); } .choice.wrong::after { content: "  ✗ ditt svar"; color: var(--bad); }
+/* Feller i teksten: opplysninger som kan merkes, er etiketter med skjult avkrysningsboks. Prikket grønn strek = kan trykkes, strøket ut = merket, gul tusj = fasit */
+.feller { line-height: 2; }
+.felle { position: relative; cursor: pointer; font-size: inherit; color: inherit; }
+.felle > span { padding: .22em 0; border-bottom: 2px dotted var(--accent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.felle:hover > span { background: var(--tint); }
+.felle > input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.felle > input:checked + span { text-decoration: line-through; text-decoration-thickness: 2px; border-bottom-style: solid; background: var(--tint); }
+.feller.done .felle { cursor: default; } .feller.done .felle > span { border-bottom: 0; background: none; text-decoration: none; }
+.feller.done .f-hit > span, .feller.done .f-miss > span { background: var(--mark); color: var(--mark-ink); padding-left: .3em; padding-right: .3em; }
+.feller.done .f-hit > span { text-decoration: line-through; text-decoration-thickness: 2px; }
+.feller.done .f-over > span { border-bottom: 2px solid var(--bad); }
+.f-hit::after { content: " ✓"; color: var(--good); font-weight: 700; }
+.f-miss::after { content: " ✗ oversett"; color: var(--bad); font-size: .85em; font-weight: 700; white-space: nowrap; }
+.f-over::after { content: " ✗ skal med"; color: var(--bad); font-size: .85em; font-weight: 700; white-space: nowrap; }
+#fcount.err { color: var(--bad); font-weight: 700; }
 .progress { height: 6px; background: var(--line); } .progress > i { display: block; height: 100%; background: var(--accent); }
 .calc { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; margin: 10px 0; }
 .calc input { width: 100%; font-family: var(--mono); }
